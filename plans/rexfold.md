@@ -1,10 +1,10 @@
-# Rex Projects：macOS 本地服务与 CLI 分发计划
+# RexFold：macOS 本地服务与 CLI 分发计划
 
 **Date:** 2026-11-30
 
 ## TL;DR
 
-把 Refuto 原型做成独立的 `rex-projects` CLI 和本地后台服务。Rex.app 只添加一次 **Projects** Host；以后在左上角按项目切换，顶部继续用原生 Tab 和窗格。终端进程留在各自机器上的 Rex Server，远端不用装新程序。公开发布前，必须确认原型复用的 Herdrex 协议代码可以再分发，或按公开协议独立实现替代代码。
+把 Refuto 原型做成 RexFold，提供 `rexfold` CLI 和本地后台服务。Rex.app 只添加一次 **Projects** Host；以后在左上角按项目切换，顶部继续用原生 Tab 和窗格。终端进程留在各自机器上的 Rex Server，远端不用装新程序。公开发布前，必须确认原型复用的 Herdrex 协议代码可以再分发，或按公开协议独立实现替代代码。
 
 ## Problem（现状与目标）
 
@@ -43,10 +43,10 @@ Refuto 原型用一个 Go 进程提供虚拟 Rex Host 和一个项目 Session。
 下面的命令是拟议接口。`init` 生成配置；`start` 通过 macOS 的用户级 `launchd` 启动服务，并打印固定的连接地址。`stop` 只停本地中转，来源终端继续运行。`doctor` 分别报告来源地址、会话 ID、访问权限和协议版本的检查结果。
 
 ```sh
-rex-projects init
-rex-projects start
-rex-projects doctor
-rex-projects stop
+rexfold init
+rexfold start
+rexfold doctor
+rexfold stop
 ```
 
 每个来源独立连接。一台机器断线时，服务保留它的 Tab、标记离线并禁用写操作。其他来源继续工作。重连后读取来源会话和布局，再恢复操作；保留已有 Tab 的项目顺序，新 Tab 放到末尾。只有重新读到来源会话并确认 Tab 已消失后，才从项目里删除它。
@@ -71,7 +71,7 @@ rex-projects stop
 
 ## Next Steps
 
-1. **解决授权并建独立仓库。** 确定可以复用的代码范围，或替换无明确许可的协议实现。移除原型中的个人路径、Host 和 Session 绑定，保留已有集成用例作为回归基线。
+1. **解决授权并建独立仓库。** 仓库名用 `rexfold`。确定可以复用的代码范围，或替换无明确许可的协议实现。移除原型中的个人路径、Host 和 Session 绑定，保留已有集成用例作为回归基线。
 2. **交付多项目配置和本地 CLI。** 实现 `init`、`start`、`doctor`、`stop`；保留稳定的 Host / Session ID。验收：空配置的 Mac 可以添加两个独立项目，Rex.app 只注册一个 Host，重启后顺序和项目身份不变。
 3. **补齐断线和权限测试。** 验收：一台来源断线时另一台仍能收发，重连后布局恢复；取消关闭不会影响任务；拖动保留原终端连接；其他系统用户和网页不能调用终端控制接口。
 4. **迁移 Refuto 后再发布。** 在真实 Rex.app 验证新建、关闭、改名、排序、分屏、拖窗格和重连。先在 GitHub Releases 发布带校验和的 macOS 二进制与安装说明，再加 Homebrew 安装渠道。

@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,8 +15,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/coder/websocket"
 
 	"github.com/EYH0602/rexfold/internal/config"
 	"github.com/EYH0602/rexfold/internal/relay"
@@ -41,6 +37,7 @@ func TestRealProjects(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 17*time.Second)
 	defer cancel()
 	a, b := startRealSource(t, ctx, "A"), startRealSource(t, ctx, "B")
+	aGate := gateRealSource(t, a.address)
 	blank := a
 	var createdEmpty struct {
 		ID string `json:"session_id"`
@@ -72,7 +69,7 @@ func TestRealProjects(t *testing.T) {
 	if err != nil || len(empty.Projects) != 0 {
 		t.Fatalf("empty init: %+v, %v", empty, err)
 	}
-	wizard := cli("Alpha\nWork A\n"+a.address+"\n1\n", "project", "add")
+	wizard := cli("Alpha\nWork A\n"+aGate.address()+"\n1\n", "project", "add")
 	if !strings.Contains(wizard, a.session) {
 		t.Fatalf("wizard did not list exact ID: %s", wizard)
 	}
@@ -113,6 +110,11 @@ func TestRealProjects(t *testing.T) {
 	c, stop := start()
 	defer func() { c.Close(); stop() }()
 	events := projectTestEvents(ctx, c)
+	companion, err := rex.Dial(ctx, endpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer companion.Close()
 	call := func(method string, args, out any) {
 		t.Helper()
 		if err := c.Call(ctx, method, args, out); err != nil {
@@ -169,10 +171,10 @@ func TestRealProjects(t *testing.T) {
 	}
 	for _, grant := range bootstrap.Tickets {
 		if grant.ID == a.block {
-			testData(t, ctx, endpoint, grant.Ticket)
+			ws, _ := openProjectTerminal(t, ctx, endpoint, grant.Ticket)
+			ws.CloseNow()
 		}
 	}
-	testAdmission(t, ctx, endpoint)
 	call("session.own_block", map[string]any{"session_id": p, "block_ids": []string{a.block}}, nil)
 	owner := c.Welcome().Client.ID
 	if got := ownerOf(get(p), a.block); got != owner {
@@ -246,19 +248,37 @@ func TestRealProjects(t *testing.T) {
 	if err := c.Call(ctx, "session.swap_blocks", map[string]string{"session_id": p, "block_id": a.block, "other_block_id": b.block}, nil); err == nil {
 		t.Fatal("cross-window swap was accepted")
 	}
+	call("session.focus_block", map[string]string{"session_id": p, "block_id": a.block}, nil)
+	stream, streamID := openProjectTerminal(t, ctx, endpoint, projectTerminalTicket(t, ctx, c, p, a.block).Ticket)
+	defer stream.CloseNow()
+	roundTripTerminal(t, ctx, c, p, a.block, stream, "RFX_BEFORE_DRAG", "size:32 88")
+	replyPrompt(t, ctx, c, events, "session.close_window", map[string]string{"session_id": p, "window_id": a.window}, "", nil, errors.New("cancelled"))
+	roundTripTerminal(t, ctx, c, p, a.block, stream, "RFX_AFTER_CANCEL", "size:32 88")
+	crossTab := map[string]string{"session_id": p, "block_id": a.block, "anchor_block_id": b.block, "direction": "horizontal", "side": "before"}
+	requireAPICode(t, c.Call(ctx, "session.move_block", crossTab, nil), "bad_request")
 	call("session.move_block", map[string]string{"session_id": p, "block_id": a.block, "anchor_block_id": other, "direction": "horizontal", "side": "before"}, nil)
 	if v := aLayout(); v == nil || v.Before.BlockID != a.block || v.After.BlockID != other {
 		t.Fatalf("move did not stay in the selected tab: %+v", v)
 	}
+	if v := get(p); v.Active != a.window || focusOf(v, a.window) != a.block {
+		t.Fatal("moving the focused pane lost app focus")
+	}
+	call("com.superlogical.terminal.resize", map[string]any{"session_id": p, "block_id": a.block, "args": map[string]int{"columns": 91, "rows": 33}}, nil)
+	waitTerminalResize(t, ctx, stream, streamID, 91, 33)
+	roundTripTerminal(t, ctx, c, p, a.block, stream, "RFX_AFTER_DRAG", "size:33 91")
+	stream.CloseNow()
 	anchor := aLayout().ID
 	call("session.new_split", map[string]any{"session_id": p, "anchor_id": anchor, "direction": "vertical", "side": "after", "layout": shellLayout}, &split)
 	if v := aLayout(); len(split.Blocks) != 1 || v == nil || v.Before.Split == nil || v.Before.Split.ID != anchor || v.After.BlockID != split.Blocks[0] {
 		t.Fatalf("split-ID-only anchor did not preserve its original split: %+v", v)
 	}
 	replyPrompt(t, ctx, c, events, "block.close", map[string]string{"session_id": p, "block_id": split.Blocks[0]}, "Close permanently", nil, nil)
-	replyPrompt(t, ctx, c, events, "block.close", map[string]string{"session_id": p, "block_id": other}, "Close permanently", nil, nil)
-	if v := aLayout(); v != nil {
-		t.Fatalf("pane close did not collapse the expected split: %+v", v)
+	call("session.focus_block", map[string]string{"session_id": p, "block_id": other}, nil)
+	replyPrompt(t, ctx, c, events, "block.close", map[string]string{"session_id": p}, "Close permanently", nil, nil, func() {
+		mustCall(t, ctx, companion, "session.focus_block", map[string]string{"session_id": p, "block_id": a.block}, nil)
+	})
+	if layout := requireProjectWindow(t, get(p), a.window).Layers[0].Layout; layout.BlockID != a.block || layout.Split != nil {
+		t.Fatalf("pane close did not close only the originally focused pane: %s", jsonString(layout))
 	}
 
 	attachOnly, err := rex.Dial(ctx, endpoint)
@@ -358,6 +378,7 @@ func TestRealProjects(t *testing.T) {
 	if !slices.Equal(ids(upstreamBefore), ids(upstreamAfter)) || upstreamBefore.Active != upstreamAfter.Active {
 		t.Fatal("local focus or order changed upstream state")
 	}
+	testRealSourceLoss(t, ctx, c, endpoint, p, a, b, a2, aGate, get)
 
 	var made struct {
 		ID string `json:"window_id"`
@@ -373,10 +394,6 @@ func TestRealProjects(t *testing.T) {
 		t.Fatal("native picker did not select the exact upstream")
 	}
 	closeArgs := map[string]string{"session_id": p, "window_id": made.ID}
-	replyPrompt(t, ctx, c, events, "session.close_window", closeArgs, "", nil, errors.New("cancelled"))
-	if !slices.Contains(ids(get(q)), made.ID) {
-		t.Fatal("cancelled close closed the selected upstream tab")
-	}
 	var added struct {
 		Blocks []string `json:"block_ids"`
 	}
@@ -404,7 +421,12 @@ func TestRealProjects(t *testing.T) {
 		}
 		return false
 	}, "both panes before fresh consent")
-	replyPrompt(t, ctx, c, events, "session.close_window", closeArgs, "Close permanently", nil, nil)
+	replyPrompt(t, ctx, c, events, "session.close_window", map[string]string{"session_id": p}, "Close permanently", nil, nil, func() {
+		// The first peer's ordered request is waiting for the confirmation.
+		// Change the project's active tab and order from another native peer.
+		mustCall(t, ctx, companion, "session.focus_window", map[string]string{"session_id": p, "window_id": b2}, nil)
+		mustCall(t, ctx, companion, "session.move_window", map[string]string{"session_id": p, "window_id": made.ID, "before_window_id": b2}, nil)
+	})
 	waitView(q, func(v relay.View) bool { return !slices.Contains(ids(v), made.ID) }, "confirmed close reaches every sharing project")
 	readUpstream(t, b, &viewB)
 	if slices.Contains(ids(viewB), made.ID) || !slices.Contains(ids(viewB), b2) {
@@ -536,7 +558,11 @@ func startRealSource(t *testing.T, ctx context.Context, name string) realSource 
 			Blocks []string `json:"block_ids"`
 		} `json:"initial_windows"`
 	}
-	script := `stty -echo; while IFS= read -r line; do if [ "$line" = RFX_BELL ]; then printf '\a'; fi; printf 'seen:%s size:' "$line"; stty size; done`
+	script := `stty -echo; while IFS= read -r line; do
+		if [ "$line" = RFX_BELL ]; then printf '\a'; fi
+		printf 'seen:%s size:%s\nstate:%s pid:%s\n' "$line" "$(stty size)" "${state-unset}" "$$"
+		case "$line" in state=*) state=${line#state=};; esac
+	done`
 	if err := json.Unmarshal(cli("new", name, "--shell=none", "--json", "--", "/bin/sh", "-c", script), &created); err != nil || len(created.Windows) != 1 || len(created.Windows[0].Blocks) != 1 {
 		t.Fatalf("fixture setup: %+v (%v)", created, err)
 	}
@@ -675,61 +701,14 @@ func directRename(s realSource, window, label string) {
 }
 func readUpstream(t *testing.T, s realSource, v *relay.View) {
 	t.Helper()
+	// Decode a fresh snapshot so an omitted field, such as a leaf block_id
+	// replaced by a split, cannot survive from the previous CLI reply.
+	*v = relay.View{}
 	if err := json.Unmarshal(s.cli("api", "call", "session.view", jsonString(map[string]string{"session_id": s.session})), v); err != nil {
 		t.Fatal(err)
 	}
 }
 func jsonString(v any) string { raw, _ := json.Marshal(v); return string(raw) }
-
-func testAdmission(t *testing.T, ctx context.Context, endpoint string) {
-	t.Helper()
-	for _, route := range []string{rex.ControlPath, rex.DataPath} {
-		for _, headers := range []http.Header{{"Origin": []string{""}}, {"Origin": []string{"https://not-local.example"}}, {"Host": []string{"localhost"}}} {
-			r, err := http.NewRequestWithContext(ctx, "GET", endpoint+route, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			r.Header = headers
-			if host := headers.Get("Host"); host != "" {
-				r.Host = host
-			}
-			client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
-			resp, err := client.Do(r)
-			if err != nil {
-				t.Fatal(err)
-			}
-			io.Copy(io.Discard, resp.Body)
-			resp.Body.Close()
-			if resp.StatusCode != 403 {
-				t.Fatalf("admission %s %v: status %d", route, headers, resp.StatusCode)
-			}
-		}
-	}
-}
-
-func testData(t *testing.T, ctx context.Context, endpoint, ticket string) {
-	t.Helper()
-	token, err := rex.ParseTicket(ticket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(endpoint, "http")+rex.DataPath, &websocket.DialOptions{Subprotocols: []string{rex.TerminalSubprotocol}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ws.CloseNow()
-	hello := token.Hello()
-	if err := ws.Write(ctx, websocket.MessageBinary, hello[:]); err != nil {
-		t.Fatal(err)
-	}
-	kind, data, err := ws.Read(ctx)
-	if err != nil || kind != websocket.MessageBinary {
-		t.Fatalf("terminal data welcome: %v", err)
-	}
-	if _, err := rex.ParseTerminalWelcome(data); err != nil {
-		t.Fatal(err)
-	}
-}
 
 func replyPrompt(t *testing.T, ctx context.Context, c *rex.Client, events <-chan rex.Message, method string, args any, selection string, out any, expected error, beforeReply ...func()) {
 	t.Helper()

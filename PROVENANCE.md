@@ -14,6 +14,7 @@ RexFold's protocol implementation and test fixtures are original Go code. No pro
 | `go.mod`, `go.sum` | RexFold module declaration and Go module checksum metadata | Original project files; no outbound license selected |
 | `internal/rex/*.go` | Original RexFold protocol implementation and regression tests | No outbound license selected |
 | `cmd/rexfold/*.go`, `internal/{admission,config,launchagent,relay}/*.go` | Original RexFold CLI, project relay, local admission, LaunchAgent support, and tests | No outbound license selected |
+| `cmd/rexfold/admission_test.go`, `cmd/rexfold/resilience_test.go`, `.github/workflows/macos.yml` | Original RexFold WebSocket admission and outage fixtures, and macOS test workflow | No outbound license selected |
 | `PROVENANCE.md` | RexFold source and license record | No outbound license selected |
 | `THIRD_PARTY_NOTICES.txt` | Verbatim [coder/websocket v1.8.14 notice](https://github.com/coder/websocket/blob/7d7c644330e727379c3e33fddc154ac208b925f3/LICENSE.txt) and [Go 1.24 standard library notice](https://github.com/golang/go/blob/go1.24.0/LICENSE), with RexFold section labels | ISC and BSD-3-Clause respectively; no outbound license selected for the section labels |
 
@@ -31,10 +32,16 @@ The fixture identifies Superlogical Rex with `rex version` before starting the s
 go test ./internal/rex -run '^TestRealTerminalRelay$' -count=1 -v
 ```
 
-The Projects Host integration starts two isolated release-matching Rex preview.23 servers, configures both through the CLI, and verifies virtual identities, independent project order and focus, and synchronized source tabs. The fixture connects to the product service through macOS peer admission; it does not use a native Rex.app session or the user's upstream servers.
+The Projects Host integration starts two isolated release-matching Rex preview.23 servers and configures them through the CLI. A Unix socket gate cuts only one relay connection path while both source servers and PTYs keep running. The test checks terminal streams, reconciling changes made directly to the isolated source during the outage, and moving a pane without opening a new stream. It uses macOS peer admission, not a native Rex.app session or the user's upstream servers.
 
 ```sh
 go test -race ./cmd/rexfold ./internal/admission ./internal/config ./internal/launchagent ./internal/relay
+```
+
+The macOS workflow runs the scoped race tests without Rex and checks admission using `curl` as a different UID. The UID check is skipped by default; `REXFOLD_TEST_CROSS_UID=1` makes it required and fails if noninteractive `sudo -n -u nobody` is unavailable. To run the live outage fixture explicitly, supply your own preview.23 executable:
+
+```sh
+REX_BIN=/absolute/path/to/rex go test -race ./cmd/rexfold -run '^TestRealProjects$' -count=1 -v
 ```
 
 ## What must an artifact distributor include?

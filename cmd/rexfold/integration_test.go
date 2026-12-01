@@ -204,14 +204,43 @@ func TestRealProjects(t *testing.T) {
 		return strings.Contains(string(a.cli("capture", "--block", a.block, "--trim")), "seen:k size:32 88")
 	}, "ordered client.key at the selected pane")
 
+	shellWithPresentation := json.RawMessage(`{"block":{"flavor":"com.superlogical.terminal.shell","options":{"size":{"columns":91,"rows":33,"cell_width_px":9,"cell_height_px":17},"theme":{"foreground":"#eeeeee","background":"#222222","cursor":"#ffffff","palette":["0=#000000"],"scheme":"dark"}}}}`)
+	checkStartingSize := func(src realSource, block string) {
+		t.Helper()
+		var actual struct {
+			Cols int `json:"columns"`
+			Rows int `json:"rows"`
+			W    int `json:"cell_width_px"`
+			H    int `json:"cell_height_px"`
+		}
+		if err := json.Unmarshal(src.cli("block", "call", "-b", block, "size"), &actual); err != nil ||
+			actual.Cols != 91 || actual.Rows != 33 || actual.W != 9 || actual.H != 17 {
+			t.Fatalf("expected requested starting size in real upstream PTY, got %+v (%v)", actual, err)
+		}
+	}
+	for _, tc := range []struct{ options, field string }{
+		{`"command":["/bin/false"]`, "command"},
+		{`"initial_input":"echo must not run"`, "initial_input"},
+		{`"shell":"/bin/false"`, "shell"},
+		{`"theme":{"command":"unexpected"}`, "command"},
+	} {
+		args := map[string]any{"session_id": p, "layout": json.RawMessage(`{"block":{"flavor":"` + shell + `","options":{` + tc.options + `}}}`)}
+		var api *rex.APIError
+		err := c.Call(ctx, "session.new_window", args, nil)
+		if !errors.As(err, &api) || api.Code != "bad_request" || !strings.Contains(api.Message, tc.field) {
+			t.Fatalf("expected rejection of %s before selecting a source, got %v", tc.field, err)
+		}
+	}
+
 	var split struct {
 		Blocks []string `json:"block_ids"`
 	}
-	call("session.new_split", map[string]any{"session_id": p, "window_id": a.window, "direction": "horizontal", "side": "after", "layout": shellLayout, "focus": true}, &split)
+	call("session.new_split", map[string]any{"session_id": p, "window_id": a.window, "direction": "horizontal", "side": "after", "layout": shellWithPresentation, "focus": true}, &split)
 	if len(split.Blocks) != 1 {
 		t.Fatal("native split did not return a new pane")
 	}
 	other := split.Blocks[0]
+	checkStartingSize(a, other)
 	var sourceAfterSplit relay.View
 	readUpstream(t, a, &sourceAfterSplit)
 	if v := get(p); v.Active != a.window || focusOf(v, a.window) != other || focusOf(sourceAfterSplit, a.window) != a.block {
@@ -381,9 +410,14 @@ func TestRealProjects(t *testing.T) {
 	testRealSourceLoss(t, ctx, c, endpoint, p, a, b, a2, aGate, get)
 
 	var made struct {
-		ID string `json:"window_id"`
+		ID     string   `json:"window_id"`
+		Blocks []string `json:"block_ids"`
 	}
-	replyPrompt(t, ctx, c, events, "session.new_window", map[string]any{"session_id": p}, "Also B", &made, nil)
+	replyPrompt(t, ctx, c, events, "session.new_window", map[string]any{"session_id": p, "layout": shellWithPresentation}, "Also B", &made, nil)
+	if len(made.Blocks) != 1 {
+		t.Fatalf("new tab returned %d panes, want one", len(made.Blocks))
+	}
+	checkStartingSize(b, made.Blocks[0])
 	for _, id := range []string{p, q} {
 		waitView(id, func(v relay.View) bool { return len(v.Windows) > 0 && v.Windows[len(v.Windows)-1].ID == made.ID }, "new source tab is last in every sharing project")
 	}

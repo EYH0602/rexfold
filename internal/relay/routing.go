@@ -422,11 +422,28 @@ type layout struct {
 	Split *layoutSplit `json:"split,omitempty"`
 }
 type layoutBlock struct {
-	Flavor  string `json:"flavor"`
-	Label   string `json:"label,omitempty"`
-	Options *struct {
-		Cwd string `json:"cwd,omitempty"`
-	} `json:"options,omitempty"`
+	Flavor  string         `json:"flavor"`
+	Label   string         `json:"label,omitempty"`
+	Options *layoutOptions `json:"options,omitempty"`
+}
+
+// Accept presentation options without letting a layout select a program,
+// inject input, or override the source's shell.
+type layoutOptions struct {
+	Cwd  string `json:"cwd,omitempty"`
+	Size *struct {
+		Columns      uint32  `json:"columns"`
+		Rows         uint32  `json:"rows"`
+		CellWidthPX  *uint32 `json:"cell_width_px,omitempty"`
+		CellHeightPX *uint32 `json:"cell_height_px,omitempty"`
+	} `json:"size,omitempty"`
+	Theme *struct {
+		Foreground string   `json:"foreground,omitempty"`
+		Background string   `json:"background,omitempty"`
+		Cursor     string   `json:"cursor,omitempty"`
+		Palette    []string `json:"palette,omitempty"`
+		Scheme     string   `json:"scheme,omitempty"`
+	} `json:"theme,omitempty"`
 }
 type layoutSplit struct {
 	Direction string   `json:"direction"`
@@ -440,7 +457,13 @@ func validateLayout(raw json.RawMessage, defaultShell bool) (*layout, *rex.APIEr
 	if defaultShell && (len(raw) == 0 || bytes.Equal(raw, []byte("null"))) {
 		return &layout{Block: &layoutBlock{Flavor: shellFlavor}}, nil
 	}
-	if len(raw) > 12<<10 || strictJSON(raw, &out) != nil {
+	if len(raw) > 12<<10 {
+		return nil, bad("terminal layout is too large")
+	}
+	if err := strictJSON(raw, &out); err != nil {
+		if field, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
+			return nil, bad("unsupported " + config.CleanLabel(field) + " in terminal layout")
+		}
 		return nil, bad("invalid terminal layout")
 	}
 	nodes := 0

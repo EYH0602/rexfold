@@ -341,7 +341,9 @@ func TestTerminalCatalogFitsNativeControlFrame(t *testing.T) {
 	supported.API.Events["upload_progress"] = substantial
 	supported.API.Methods["upload_begin"] = substantial
 	cwd := json.RawMessage(`{"type":"string"}`)
-	supported.Flavors[0].Options = encode(map[string]any{"properties": map[string]json.RawMessage{"cwd": cwd, "argv": substantial}})
+	object := json.RawMessage(`{"type":"object"}`)
+	properties := map[string]json.RawMessage{"cwd": cwd, "size": object, "theme": object, "command": substantial}
+	supported.Flavors[0].Options = encode(map[string]any{"properties": properties})
 	supported.Flavors = append(supported.Flavors, Flavor{Name: "alternate", ID: terminalCreator + ".alternate", Options: substantial})
 	catalog := []Creator{supported}
 	for i, name := range []string{"browser", "editor", "remote"} {
@@ -379,9 +381,11 @@ func TestTerminalCatalogFitsNativeControlFrame(t *testing.T) {
 		Properties           map[string]json.RawMessage `json:"properties"`
 		AdditionalProperties *bool                      `json:"additionalProperties"`
 	}
-	if err := json.Unmarshal(local.Flavors[0].Options, &options); err != nil || len(options.Properties) != 1 ||
-		string(options.Properties["cwd"]) != string(cwd) || options.AdditionalProperties == nil || *options.AdditionalProperties {
-		t.Fatalf("expected CWD as the only shell option: %v", err)
+	if err := json.Unmarshal(local.Flavors[0].Options, &options); err != nil || len(options.Properties) != 3 ||
+		string(options.Properties["cwd"]) != string(cwd) ||
+		string(options.Properties["size"]) != string(object) || string(options.Properties["theme"]) != string(object) ||
+		options.AdditionalProperties == nil || *options.AdditionalProperties {
+		t.Fatalf("expected cwd and presentation options only: %s (%v)", local.Flavors[0].Options, err)
 	}
 }
 

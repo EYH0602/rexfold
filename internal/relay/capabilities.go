@@ -96,8 +96,7 @@ func readCreator(ctx context.Context, client *rex.Client) (Creator, error) {
 		var shell []Flavor
 		for _, f := range c.Flavors {
 			if f.ID == shellFlavor && f.Name == "shell" && len(f.Options) > 0 {
-				// The relay only accepts cwd for a newly-created shell, not argv, env,
-				// presets, or other behavior sourced from an arbitrary RPC payload.
+				// Advertise only options the layout validator forwards.
 				var options struct {
 					Properties map[string]json.RawMessage `json:"properties"`
 				}
@@ -105,8 +104,10 @@ func readCreator(ctx context.Context, client *rex.Client) (Creator, error) {
 					continue
 				}
 				properties := map[string]json.RawMessage{}
-				if cwd := options.Properties["cwd"]; cwd != nil {
-					properties["cwd"] = cwd
+				for _, option := range []string{"cwd", "size", "theme"} {
+					if schema := options.Properties[option]; schema != nil {
+						properties[option] = schema
+					}
 				}
 				f.Options, _ = json.Marshal(map[string]any{"type": "object", "properties": properties, "additionalProperties": false})
 				shell = append(shell, f)

@@ -21,6 +21,7 @@ import (
 type Service struct {
 	cfg            config.Config
 	store          config.Store
+	configHash     string
 	instance       string
 	started        time.Time
 	ctx            context.Context
@@ -44,7 +45,7 @@ func serve(ctx context.Context, store config.Store, promptDuration time.Duration
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	s := &Service{cfg: cfg, store: store, instance: config.NewID(""), started: time.Now().UTC(), ctx: ctx,
+	s := &Service{cfg: cfg, store: store, configHash: store.Fingerprint(cfg), instance: config.NewID(""), started: time.Now().UTC(), ctx: ctx,
 		sources: map[config.SourceKey]*source{}, projects: map[string]*project{}, peers: map[*peer]bool{}, tickets: rex.NewTicketStore(512), promptDuration: promptDuration}
 	for _, p := range cfg.Projects {
 		state, err := store.LoadState(p.ID)
@@ -121,7 +122,7 @@ type Status struct {
 
 func (s *Service) status() Status {
 	return Status{HostID: s.cfg.HostID, InstanceID: s.instance, PID: os.Getpid(), Started: s.started, Count: len(s.cfg.Projects),
-		Revision: rex.MaxRevision, MinRevision: rex.MinRevision, Config: map[string]any{"generation": 1, "hash": ""},
+		Revision: rex.MaxRevision, MinRevision: rex.MinRevision, Config: map[string]any{"generation": 1, "hash": s.configHash},
 		Tailscale: map[string]any{"state": "disabled", "allow_tailnet_members": false},
 		Listeners: []map[string]any{{"endpoint": s.cfg.Address(), "addresses": []string{s.cfg.Address()}, "admission": "peer_credentials", "primary": true, "transport": "tcp"}}}
 }

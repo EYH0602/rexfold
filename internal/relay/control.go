@@ -241,6 +241,12 @@ func (p *peer) dispatch(req rex.Message) (any, *rex.APIError) {
 	switch req.Method {
 	case "server.status":
 		return s.status(), nil
+	case "rexfold.migration_routes":
+		var check MigrationRoutes
+		if json.Unmarshal(req.Payload, &check) != nil {
+			return nil, bad("expected migration route arguments")
+		}
+		return p.migrationRoutes(check)
 	case "server.version":
 		return map[string]any{"rex_version": "0.1.0-dev", "api_revision": rex.MaxRevision, "api_min_revision": rex.MinRevision, "platform": runtime.GOOS + "/" + runtime.GOARCH, "dirty": false}, nil
 	case "hosts.list":

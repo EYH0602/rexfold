@@ -2,6 +2,8 @@ package rex
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -60,10 +62,10 @@ type Hello struct {
 
 type WelcomeClient struct {
 	ID string `json:"id"`
-	// Rex SDKs require this string when Client is present. An empty token
-	// advertises no control resume and is not a credential.
+	// Control peers get an opaque token for wire compatibility. RexFold never
+	// uses it to resume a connection or authenticate a client.
 	ReconnectToken string `json:"reconnect_token"`
-	Resumed        bool   `json:"resumed,omitempty"`
+	Resumed        bool   `json:"resumed"`
 }
 
 type Limits struct {
@@ -119,14 +121,15 @@ func AcceptControl(ctx context.Context, w http.ResponseWriter, r *http.Request, 
 	if err == nil {
 		rev, err = NegotiateRevision(hello.APIMinRevision, hello.APIRevision)
 	}
-	if err == nil && hello.ReconnectToken != "" {
-		err = errors.New("RexFold does not support control resume")
-	}
+	// A saved token can belong to a previous RexFold or legacy relay on the
+	// same endpoint. Always attach as a fresh client, never to the old identity.
 	if err == nil {
+		var token [16]byte
+		rand.Read(token[:])
 		welcome := Welcome{
 			Type: "welcome", Protocol: ControlSubprotocol,
 			APIRevision: rev, APIServerRevision: MaxRevision, APIMinRevision: MinRevision,
-			Client: WelcomeClient{ID: clientID}, Features: features,
+			Client: WelcomeClient{ID: clientID, ReconnectToken: base64.RawURLEncoding.EncodeToString(token[:])}, Features: features,
 			Limits: Limits{MaxMessageBytes: MaxControlBytes},
 		}
 		err = writeJSON(ctx, conn, welcome, MaxControlBytes)

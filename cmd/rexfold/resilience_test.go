@@ -263,6 +263,7 @@ type sourceGate struct {
 	blocked  bool
 	opened   int
 	active   map[net.Conn]net.Conn
+	hold     chan struct{}
 }
 
 func gateRealSource(t *testing.T, address string) *sourceGate {
@@ -303,7 +304,7 @@ func gateRealSource(t *testing.T, address string) *sourceGate {
 				defer workers.Done()
 				done := make(chan struct{})
 				go func() {
-					io.Copy(server, client)
+					io.Copy(sourceGateWriter{gate, server}, client)
 					server.Close()
 					close(done)
 				}()
@@ -327,6 +328,40 @@ func gateRealSource(t *testing.T, address string) *sourceGate {
 
 func (g *sourceGate) address() string { return "unix://" + g.listener.Addr().String() }
 
+// The gate can blackhole requests while both socket endpoints remain open.
+type sourceGateWriter struct {
+	gate *sourceGate
+	conn net.Conn
+}
+
+func (w sourceGateWriter) Write(data []byte) (int, error) {
+	w.gate.mu.Lock()
+	hold := w.gate.hold
+	w.gate.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
+	return w.conn.Write(data)
+}
+
+func (g *sourceGate) holdWrites() func() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.hold = make(chan struct{})
+	return func() {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		g.resumeWritesLocked()
+	}
+}
+
+func (g *sourceGate) resumeWritesLocked() {
+	if g.hold != nil {
+		close(g.hold)
+		g.hold = nil
+	}
+}
+
 func (g *sourceGate) connections() int {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -338,6 +373,7 @@ func (g *sourceGate) setBlocked(blocked bool) {
 	defer g.mu.Unlock()
 	g.blocked = blocked
 	if blocked {
+		g.resumeWritesLocked()
 		for client, server := range g.active {
 			client.Close()
 			server.Close()

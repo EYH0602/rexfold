@@ -190,6 +190,7 @@ func (a agent) ready(ctx context.Context, cfg config.Config) error {
 	tick := time.NewTicker(150 * time.Millisecond)
 	defer tick.Stop()
 	endpoint := "http://" + cfg.Address()
+	fingerprint := (config.Store{Dir: a.dir}).Fingerprint(cfg)
 	for {
 		proc, err := a.loaded(ctx)
 		if err != nil {
@@ -201,7 +202,7 @@ func (a agent) ready(ctx context.Context, cfg config.Config) error {
 			if err == nil {
 				var status relay.Status
 				var sessions relay.Sessions
-				if c.Call(try, "server.status", nil, &status) == nil && status.PID == proc.pid && status.HostID == cfg.HostID && status.InstanceID != "" && c.Call(try, "session.list", nil, &sessions) == nil && len(sessions.Sessions) == len(cfg.Projects) {
+				if c.Call(try, "server.status", nil, &status) == nil && status.PID == proc.pid && status.HostID == cfg.HostID && status.InstanceID != "" && status.Config["hash"] == fingerprint && c.Call(try, "session.list", nil, &sessions) == nil && len(sessions.Sessions) == len(cfg.Projects) {
 					match := true
 					for i, p := range cfg.Projects {
 						if sessions.Sessions[i].ID != p.ID || sessions.Sessions[i].Label != p.Name {

@@ -137,12 +137,29 @@ func automaticLabel(id, label string) bool {
 }
 
 func projectedView(payload json.RawMessage, session string) (*View, error) {
+	return decodeView(payload, session, false)
+}
+
+// MigrationView rejects any window the relay would otherwise omit.
+func MigrationView(payload json.RawMessage, session string) (*View, error) {
+	return decodeView(payload, session, true)
+}
+
+// MigrationSourceView applies the same projection used for live sources.
+func MigrationSourceView(payload json.RawMessage, session string) (*View, error) {
+	return projectedView(payload, session)
+}
+
+func decodeView(payload json.RawMessage, session string, strict bool) (*View, error) {
 	var v View
 	if err := json.Unmarshal(payload, &v); err != nil {
 		return nil, errors.New("invalid upstream session view")
 	}
 	if v.ID != session {
 		return nil, errors.New("upstream view does not identify the requested session")
+	}
+	if strict && v.Windows == nil {
+		return nil, errors.New("migration view must include a windows array")
 	}
 	windows := v.Windows[:0]
 	seen := make(map[string]bool, len(v.Windows))
@@ -153,6 +170,8 @@ func projectedView(payload json.RawMessage, session string) (*View, error) {
 		seen[w.ID] = true
 		if w.terminal() {
 			windows = append(windows, w)
+		} else if strict {
+			return nil, errors.New("migration view contains an unsupported terminal layout")
 		}
 	}
 	v.Windows = windows

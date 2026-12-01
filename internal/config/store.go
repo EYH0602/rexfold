@@ -1,6 +1,7 @@
 package config
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,16 @@ import (
 
 // Store is scoped to a private directory, including the configuration lock.
 type Store struct{ Dir string }
+
+// Fingerprint binds a validated configuration to its resolved private directory.
+func (s Store) Fingerprint(cfg Config) string {
+	data, _ := json.Marshal(cfg) // The configuration contains only JSON-native fields.
+	hash := sha256.New()
+	_, _ = io.WriteString(hash, s.Dir)
+	_, _ = hash.Write([]byte{0})
+	_, _ = hash.Write(data)
+	return fmt.Sprintf("%x", hash.Sum(nil))
+}
 
 func Open(dir string, create bool) (Store, error) {
 	if !filepath.IsAbs(dir) || filepath.Clean(dir) == "/" {
@@ -115,6 +126,44 @@ func (s Store) Update(edit func(*Config) error) error {
 	})
 }
 
+// CreateMigrated publishes the configuration and its state together. The
+// destination must not exist; a competing init or import cannot be overwritten.
+func CreateMigrated(dir string, cfg Config, state State) error {
+	if !filepath.IsAbs(dir) || filepath.Clean(dir) == "/" {
+		return errors.New("migration destination must be an absolute path to a new directory")
+	}
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+	if len(cfg.Projects) != 1 {
+		return errors.New("migration requires exactly one project")
+	}
+	dir = filepath.Clean(dir)
+	parent := filepath.Dir(dir)
+	info, err := os.Stat(parent)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || !owned(info) || info.Mode().Perm()&0022 != 0 {
+		return errors.New("migration destination's parent must be owned by this user and not writable by others")
+	}
+	stage, err := os.MkdirTemp(parent, ".rexfold-import-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stage)
+	if err := (Store{Dir: stage}).SaveState(cfg.Projects[0].ID, state); err != nil {
+		return err
+	}
+	if err := writeJSON(stage, "migration-windows.json", state.Order); err != nil {
+		return err
+	}
+	if err := writeJSON(stage, "config.json", cfg); err != nil {
+		return err
+	}
+	return publishDirectory(stage, dir)
+}
+
 type WindowRef struct {
 	Source string `json:"source"`
 	Window string `json:"window"`
@@ -130,6 +179,13 @@ type State struct {
 	Order  []WindowRef `json:"order"`
 	Active WindowRef   `json:"active"`
 	Focus  []Focus     `json:"focus,omitempty"`
+}
+
+// LoadMigrationWindows reads import-time assignments, not mutable tab state.
+func (s Store) LoadMigrationWindows() ([]WindowRef, error) {
+	var windows []WindowRef
+	err := readJSON(s.Dir, "migration-windows.json", &windows)
+	return windows, err
 }
 
 func (s Store) LoadState(project string) (State, error) {
@@ -154,22 +210,27 @@ func (s Store) SaveState(project string, state State) error {
 
 func stateName(project string) string { return "state-" + project[len("session:"):] + ".json" }
 
+// ReadPrivateJSON uses the same permissions and size limits as the config store.
+func ReadPrivateJSON(path string, value any) error {
+	return readJSON(filepath.Dir(path), filepath.Base(path), value)
+}
+
 const maxFileSize = 8 << 20
 
 func readJSON(dir, name string, result any) error {
 	path := filepath.Join(dir, name)
-	fi, err := os.Lstat(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
 	if err != nil {
 		return err
 	}
 	if !fi.Mode().IsRegular() || fi.Mode().Perm()&0077 != 0 || !owned(fi) || fi.Size() > maxFileSize {
 		return fmt.Errorf("%s must be a private regular file of at most %d bytes", name, maxFileSize)
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
 	d := json.NewDecoder(io.LimitReader(f, maxFileSize+1))
 	d.DisallowUnknownFields()
 	if err := d.Decode(result); err != nil {

@@ -31,6 +31,8 @@ func main() {
 	}
 }
 
+var version = "development"
+
 const usage = `Usage: rexfold [--config-dir ABSOLUTE_PATH] COMMAND
 
   init [--port PORT] [--host-id UUID]   Create an empty private configuration
@@ -40,9 +42,15 @@ const usage = `Usage: rexfold [--config-dir ABSOLUTE_PATH] COMMAND
   project rename --project P --name N  Change a project's name without changing its ID
   project move --project P [--before B] Change project order (omit --before to move last)
   doctor                               Check each configured upstream without changing it
+  migrate capture --address URL --session-id ID  Read the old relay's identity and layout
+  migrate import --manifest FILE       Import a private backup into a new config directory
+  migrate verify --manifest FILE       Compare the running relay with the saved layout
   start                                Start the Projects Host now and at login
   stop                                 Remove this LaunchAgent; leave upstreams running
   serve                                Run the same local service in the foreground
+  version                              Print the RexFold build version
+
+The Projects Host supports same-user native Rex clients on macOS only.
 `
 
 func run(ctx context.Context, args []string, input io.Reader, out, stderr io.Writer) error {
@@ -59,6 +67,16 @@ func run(ctx context.Context, args []string, input io.Reader, out, stderr io.Wri
 	if len(args) == 0 || args[0] == "help" {
 		fmt.Fprint(out, usage)
 		return nil
+	}
+	if args[0] == "version" {
+		if len(args) != 1 {
+			return errors.New("version does not take arguments")
+		}
+		fmt.Fprintln(out, version)
+		return nil
+	}
+	if args[0] == "migrate" {
+		return migrate(ctx, *dir, args[1:], out, stderr)
 	}
 	if *dir == "" {
 		var err error

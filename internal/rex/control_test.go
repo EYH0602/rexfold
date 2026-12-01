@@ -99,8 +99,12 @@ func TestEndpointDoesNotRedirectOrUseProxy(t *testing.T) {
 }
 
 func TestDownstreamNegotiation(t *testing.T) {
-	for _, tc := range []struct{ low, high, expected int }{
-		{17, 17, 17}, {18, 18, 18}, {19, 19, 19}, {17, 20, 19}, {0, 16, 0}, {20, 22, 0},
+	for _, tc := range []struct {
+		low, high, expected int
+		token               string
+	}{
+		{17, 17, 17, ""}, {18, 18, 18, ""}, {19, 19, 19, ""},
+		{17, 20, 19, "AAECAwQFBgcICQoLDA0ODw"}, {0, 16, 0, ""}, {20, 22, 0, "AAECAwQFBgcICQoLDA0ODw"},
 	} {
 		t.Run(fmt.Sprintf("%d-to-%d", tc.low, tc.high), func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
@@ -122,7 +126,8 @@ func TestDownstreamNegotiation(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer ws.CloseNow()
-			if err := writeJSON(ctx, ws, Hello{Type: "hello", APIMinRevision: tc.low, APIRevision: tc.high}, maxHelloBytes); err != nil {
+			hello := Hello{Type: "hello", APIMinRevision: tc.low, APIRevision: tc.high, ReconnectToken: tc.token}
+			if err := writeJSON(ctx, ws, hello, maxHelloBytes); err != nil {
 				t.Fatal(err)
 			}
 			var welcome struct {
@@ -130,6 +135,7 @@ func TestDownstreamNegotiation(t *testing.T) {
 				Client      struct {
 					ID             string  `json:"id"`
 					ReconnectToken *string `json:"reconnect_token"`
+					Resumed        *bool   `json:"resumed"`
 				} `json:"client"`
 			}
 			err = readJSON(ctx, ws, &welcome)
@@ -142,8 +148,13 @@ func TestDownstreamNegotiation(t *testing.T) {
 			if err != nil || welcome.APIRevision != tc.expected || welcome.Client.ID != "client:fixture" {
 				t.Fatalf("valid range received revision %d, client %s: %v", welcome.APIRevision, welcome.Client.ID, err)
 			}
-			if token := welcome.Client.ReconnectToken; token == nil || *token != "" {
-				t.Fatal("downstream welcome must include an empty reconnect_token string")
+			if token := welcome.Client.ReconnectToken; token == nil || *token == tc.token {
+				t.Fatal("downstream welcome must issue a fresh reconnect_token")
+			} else if _, err := ParseTicket(*token); err != nil {
+				t.Fatalf("invalid fresh reconnect token: %v", err)
+			}
+			if resumed := welcome.Client.Resumed; resumed == nil || *resumed {
+				t.Fatal("offered reconnect tokens must not restore old control identities")
 			}
 			if got := <-negotiated; got != tc.expected {
 				t.Fatalf("accepted control uses revision %d, client negotiated %d", got, tc.expected)

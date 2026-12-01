@@ -1,0 +1,22 @@
+name: macOS acceptance
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  race:
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Scoped race tests (no Rex installation)
+        run: go test -race ./cmd/rexfold ./internal/admission ./internal/relay -skip '^TestReal' -count=1
+      - name: Reject a different system user on both WebSocket routes
+        env:
+          REXFOLD_TEST_CROSS_UID: "1"
+        run: go test -race ./cmd/rexfold -run '^TestProjectWebSocketAdmission$' -count=1 -v

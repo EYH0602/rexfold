@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Builds and runs ReGroup unit tests. Needs only Foundation (no GhosttyKit, no AppKit).
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+OUT_DIR="${SCRIPT_DIR}/.build/tests"
+mkdir -p "${OUT_DIR}"
+
+xcrun swiftc \
+    -parse-as-library \
+    -swift-version 6 \
+    -module-cache-path "${OUT_DIR}/ModuleCache" \
+    "${SCRIPT_DIR}/ReGroup/Models.swift" \
+    "${SCRIPT_DIR}/ReGroup/SessionBackend.swift" \
+    "${SCRIPT_DIR}/ReGroup/TabReconciler.swift" \
+    "${SCRIPT_DIR}/Tests/TabReconcilerTests.swift" \
+    -o "${OUT_DIR}/TabReconcilerTests"
+
+"${OUT_DIR}/TabReconcilerTests"

@@ -1,7 +1,7 @@
 # ReGroup: Motivation & Plan
 
 **Date:** 2026-12-20
-**Status:** Draft revised after Codex (`gpt-6.3-astra`) review on 2026-12-20; decisions pending owner sign-off
+**Status:** Gate 0 & Gate 1 complete — Phase 2 vertical slice greenlit (`Swift/AppKit + GhosttyKit + Herdr 0.9.5 NDJSON bridge`)
 
 ## 1. Motivation
 
@@ -76,34 +76,30 @@ Build a **native macOS client (Swift / AppKit + SwiftUI)** that separates craft 
      Herdr)           Herdr)           Herdr)
 ```
 
-## 5. Open Design & Technical Questions (To Resolve Before Full Build)
+## 5. Decisions Resolved (Gate 0 & Gate 1)
 
-1. **Restraint vs. density in the 4-level sidebar:**
-   Orca's sidebar shows many cues at once (group, project, branch, `primary` pill, host badge, connection icon, agent status, timer, collapsed count). Which signals are strictly essential at rest vs. progressive on hover/selection so the UI stays calm and Rex-like?
-2. **Project click behavior — Aggregated tab bar vs. strict Work Root drill-down:**
-   - *Option A (Aggregated):* Selecting a **Project** shows tabs from all its machines/work roots in one tab bar (distinguished by subtle machine dots/labels); Work Root rows act as filters/anchors.
-   - *Option B (Strict drill-down):* Each view shows only the selected **Work Root**'s tabs; cross-machine management happens via the sidebar and shortcuts.
-3. **`GhosttyKit` I/O boundary for remote persistent sessions:**
-   `GhosttyKit` defaults to launching a local command/PTY per surface. We must verify the cleanest integration:
-   - *(a)* Run a thin internal PTY attach command per surface (note: `rex` CLI documents `block stream`, not an interactive `rex attach`; installed `herdr 0.9.5` exposes `terminal attach`) — simplest path to test lifecycle/activity separately from presentation, though SSH attachment, escape-key interception, and exclusive ownership must be validated;
-   - *(b)* Embed custom I/O streams directly into `libghostty` (check whether public/stable APIs expose this without forking Ghostty deeply).
-   - **Important caveat:** Ghostty's `include/ghostty.h` explicitly treats the full `libghostty` / `GhosttyKit` C API as an **internal** API and discourages external use; Ghostty's own `SurfaceView_AppKit.swift` carries substantial focus, keyboard, and IME glue. Plan for version pinning and maintenance rather than "out of the box" stability.
-4. **First backend choice:**
-   Should MVP target **Rex Server** first (leverages protocol findings in `archive/rexfold/internal/rex/`, closed-source server binary pinned to fast-moving preview APIs), **Herdr** first (if local/remote workflow is easier), or something else?
-5. **Scope & licensing:**
-   - Avoid premature multi-backend plugin systems in MVP.
-   - Select an outbound license for new code (and note `archive/rexfold/PROVENANCE.md` left original RexFold Go files unlicensed).
+| Question | Decision | Grounding |
+| --- | --- | --- |
+| **Q1. Restraint vs. density in 4-level sidebar** | Enforce a strict **Restraint Budget** (at rest: max 1 chevron + 1 label + 1 quiet trailing dot or count; secondary metadata like branch, path, timers, and actions reveal on hover/selection). | [docs/ui-spec.md](../docs/ui-spec.md) · [docs/sidebar-mockup.html](../docs/sidebar-mockup.html) |
+| **Q2. Project click behavior (Option A vs. B)** | **Option A — Aggregated Project tab bar + Work Root filtering**, persistent subtle host markers, and an explicit `⌘T` target picker when unfiltered. | [docs/ui-spec.md](../docs/ui-spec.md#2-project-click-behavior-option-a-vs-option-b) |
+| **Q3. `GhosttyKit` I/O boundary** | **Conditional-Go on `GhosttyKit` + thin helper bridge per surface.** `src/termio/backend.zig` has only `Kind = enum { exec }`, so no custom I/O hook exists without forking. Launch a PTY bridge command (`regroup-herdr-bridge`) per surface. | [spikes/ghosttykit/REPORT.md](../spikes/ghosttykit/REPORT.md) |
+| **Q4. First backend choice** | **Herdr `0.9.5` (Conditional-Go) via `terminal session control` NDJSON** (avoids PTY `ctrl+b q` conflict and `SIGHUP` lock leak). **Rex `1.0.1` is No-Go for Backend #1** (Conditional-Go as future Backend #2). | [spikes/herdr-attach/REPORT.md](../spikes/herdr-attach/REPORT.md) · [spikes/rex-snapshot/REPORT.md](../spikes/rex-snapshot/REPORT.md) |
+| **Q5. Scope & licensing** | Keep MVP single-backend (no premature plugin layer). Recommend **Apache-2.0** for new ReGroup Swift code (matches `herdrdev/herdr`, compatible with MIT `GhosttyKit`); resolve unlicensed `archive/rexfold/` before public release; never bundle closed-source Rex binaries. | [docs/licensing-inventory.md](../docs/licensing-inventory.md) |
 
-## 6. Validation Plan (No Rush, De-Risk First)
+## 6. Gate 0 & Gate 1 Results
 
-Before committing to a full app build, run three small gates:
+| Gate / Experiment | Verdict | Verified Key Findings |
+| --- | --- | --- |
+| **Gate 0A — `GhosttyKit` Embedding** ([report](../spikes/ghosttykit/REPORT.md)) | **Conditional-Go** | Standalone Swift 6 / AppKit app compiled cleanly via `xcrun swiftc -swift-version 6` (**11 MB**, **~99.5 MB RSS**, **0.0% idle CPU**, 2 Metal split panes). Source build (`v1.4.0`, Zig `0.17.1`) hit 249/257 steps in 1m 32s; blocked only on optional Xcode `MetalToolchain`. Must handle Swift 6 `nonisolated` free-function callbacks, no premature `wantsLayer = true`, `opts.command` wrapping, terminfo bundling, and substantial AppKit glue (9,455 lines in Ghostty `v1.4.0`). |
+| **Gate 0B — Herdr `0.9.5` Attach & Activity** ([report](../spikes/herdr-attach/REPORT.md)) | **Conditional-Go (Backend #1)** | Isolated `/tmp/hs-*` tests verified alt-screen TUI restoration, live `SIGWINCH` resizes, non-reused `terminal_id`/`pane_id`, and identical PID across 5 rapid detach/reattach cycles. Discovered `terminal session control` / `observe` NDJSON streams + 102-method socket API & live `events.subscribe` activity. Avoided PTY `terminal attach` pitfalls (`SIGHUP` holds exclusive lock >2s, `--takeover` flag-order bug, `ctrl+b q` conflict). Remote SSH attachment still needs live verification. |
+| **Gate 0C — Rex `1.0.1` `GHOSTSNP` & SSH** ([report](../spikes/rex-snapshot/REPORT.md)) | **No-Go for #1** (Conditional-Go #2) | Tested disposable Rex `1.0.1` (API jumped rev `19 → 31`). `GHOSTSNP` matches Ghostty v1.4.0's `libghostty-vt` v1 snapshot format (CRC32C verified) with trailing `\x1b_rex1;<nonce>;` APCs, and CLI `ssh://` now exists. However, `rex block stream` is **unimplemented**, there is no `rex attach`, `/api/data` ignores raw client→server input (writes go over `/api/control` RPC), resume `0x02` returned reject `0x82 0x03`, and full `GhosttyKit` lacks snapshot import or custom I/O hooks. |
+| **Gate 1 — Design, Contracts & Licensing** | **Complete** | [docs/ui-spec.md](../docs/ui-spec.md), [docs/sidebar-mockup.html](../docs/sidebar-mockup.html), [docs/contracts.md](../docs/contracts.md), and [docs/licensing-inventory.md](../docs/licensing-inventory.md) lock calm dark-mode tokens, Option A interaction rules, close-target ID pinning, offline write blocking, SSH trust rules, orthogonal connectivity/activity enums, and licensing posture. |
 
-1. **Gate 0 — `GhosttyKit` embedding & I/O spike (1–2 days):**
-   Confirm `GhosttyKit` builds cleanly in a standalone Swift/AppKit macOS app, renders two split panes with crisp fonts/colors, and cleanly attaches to **one** local + **one** remote persistent session (with resize, reconnect, and zero separate local relay daemon). Measure whether internal attach CLI vs. custom I/O has unacceptable latency or UX leaks (e.g., scrollback, clipboard, IME, close confirmation).
-2. **Gate 1 — Static & interactive design prototype:**
-   Resolve Question 1 & 2 (Option A vs. Option B) with concrete sidebar/tab mockups or a clickable SwiftUI shell. Verify visual restraint: compare side-by-side with Rex and Orca to ensure it actually feels calmer than Orca while preserving 4-level clarity.
-3. **Gate 2 — Minimal usable MVP:**
-   Single backend, local persistence of `Group -> Project -> Work Root` metadata (no relay server), create/close/rename/split tabs, activity indicators (working/waiting/done), graceful offline/reconnect state for one disconnected host while other hosts stay interactive.
+## 7. Phase 2 Direction — First Vertical Slice (In Progress)
+
+Build the first live end-to-end native macOS slice under `app/` against strictly isolated `/tmp/` Herdr sandboxes:
+1. **`app/bridge/` (`regroup-herdr-bridge`)**: Swift 6 helper wrapping `herdr terminal session control` / `observe` NDJSON with strict non-zero exit codes (`10` conflict, `11` closed, `12` transport, `13` protocol/args), clean `terminal.release` on `SIGTERM`/`SIGINT`/EOF, and OpenSSH `BatchMode=yes` + `StrictHostKeyChecking=yes` support.
+2. **`app/ReGroup/`**: Native Swift 6 / AppKit shell with calm 4-level sidebar, Option A aggregated tab bar + Work Root filtering, live `GhosttyKit` split panes, `⌘T` target picker, `⌘W` pinned close-target confirmation, `⌘D` splits, `⌘K` switcher, offline/conflict overlays, and atomic local metadata persistence.
 
 ### Explicit Non-Goals for MVP
 - Cross-machine process migration or dragging panes between tabs/hosts.
@@ -112,7 +108,7 @@ Before committing to a full app build, run three small gates:
 - Bundling or redistributing closed-source Rex binaries.
 - Rewriting a server-side terminal multiplexer daemon from scratch.
 
-## 7. Codex (`gpt-6.3-astra`) Review Summary (2026-12-20)
+## 8. Codex (`gpt-6.3-astra`) Review Summary (2026-12-20)
 
 Codex reviewed this plan read-only against `archive/rexfold/` and external docs (Rex, Ghostty, Herdr). Overall verdict: **product direction is sound, architecture is prematurely confident — revise before Gate 0.**
 

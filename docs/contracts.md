@@ -272,11 +272,11 @@ blocked  >  waiting  >  working  >  completed (isUnseen == true)  >  stale  >  u
 ```
 - `completed` with `isUnseen == false` rolls up as `unknown` (quiet/hidden) so finished old tabs never clutter collapsed project rows.
 
-### 8.5 Backend Mapping Notes (Pre-Gate-0 Baseline)
-| Contract Concept | Herdr `0.9.5` (to verify in `spikes/herdr-attach/`) | Rex Server `preview.23` (to verify in `spikes/rex-snapshot/`) |
+### 8.5 Verified Gate 0 Backend Mapping
+| Contract Concept | Herdr `0.9.5` (Backend #1, Conditional-Go — [report](../spikes/herdr-attach/REPORT.md)) | Rex Server `1.0.1` (Future #2, No-Go for #1 — [report](../spikes/rex-snapshot/REPORT.md)) |
 | --- | --- | --- |
-| **Session / Tab / Pane IDs** | Native workspace/worktree/tab/pane/session IDs via socket API. | `session_id` + `block_id` (API rev 19 observed in `archive/rexfold/`). |
-| **Interactive Attach** | Documents `herdr session attach` / `terminal attach` (verify exact subcommand & escape keys). | Control RPC + `data.connect` WebSocket emitting `GHOSTSNP\x01\x00` + resize APCs; no documented interactive CLI `rex attach`. |
-| **Ownership** | Must verify dual-attach behavior in Gate 0 Experiment B. | `session.attach` + `session.own_block` (exclusive ownership model). |
-| **Activity Signals** | Self-reporting + agent detection manifests + seen-state semantics. | Program-reported status only; falls back to `unknown` for plain shells. |
-| **Remote SSH** | CLI documents `--remote <ssh-target>` and `herdr machine` subcommands. | `endpoint.go` handles `unix`, `http(s)`, `ws(s)` only; requires external SSH tunnel/forwarding. |
+| **Session / Tab / Pane IDs** | `workspace_id`, `tab_id`, `pane_id`, non-reused `terminal_id` (pin `terminal_id` for streams; handle `pane_moved`). | `session_id` + `block_id` (API rev 31; up from rev 19 in `archive/rexfold/`). |
+| **Interactive Attach** | Prefer `terminal session control` / `observe` NDJSON (avoids PTY `ctrl+b q` conflict and `SIGHUP` lock leak). | `rex block stream` unimplemented; no `rex attach`; `/api/data` ignores raw input (writes via `/api/control` RPC); `GHOSTSNP` matches `libghostty-vt` v1 format (not importable into full `GhosttyKit`). |
+| **Ownership** | Exclusive controller + concurrent passive `observe`; `control` exits `0` on conflict so client must inspect `terminal.closed.reason`. | `session.attach` + `session.own_block` (`mode: "request"` queues resize in `desired[]`; `"take"` applies it). |
+| **Activity Signals** | Writable `idle|working|blocked|unknown`, synthesized `done` + `completion_seq`, live `events.subscribe`, no `stale`/`offline` enum (`working` does not auto-clear on child exit). | Colon-separated OSC 7501 (`program_status`) only; no heuristic detection or server-side seen/unread state. |
+| **Remote SSH** | `--machine` is non-interactive, `--remote` attaches full TUI; ReGroup runs direct OpenSSH + `terminal session control` per pane. | CLI `ssh://` now exists (`rex -S ssh://HOST`), reusing user SSH config; wire client still needs an `ssh -L` tunnel. |

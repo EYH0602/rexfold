@@ -1,7 +1,7 @@
 # ReGroup: Motivation & Plan
 
 **Date:** 2026-12-20
-**Status:** Draft for technical & design review (Codex review pending)
+**Status:** Draft revised after Codex (`gpt-6.3-astra`) review on 2026-12-20; decisions pending owner sign-off
 
 ## 1. Motivation
 
@@ -85,9 +85,9 @@ Build a **native macOS client (Swift / AppKit + SwiftUI)** that separates craft 
    - *Option B (Strict drill-down):* Each view shows only the selected **Work Root**'s tabs; cross-machine management happens via the sidebar and shortcuts.
 3. **`GhosttyKit` I/O boundary for remote persistent sessions:**
    `GhosttyKit` defaults to launching a local command/PTY per surface. We must verify the cleanest integration:
-   - *(a)* Run a thin internal attach command per surface (bundled helper or backend CLI such as `rex` attach) — simplest, zero custom renderer work, need to verify resize/activity/reconnection/auth/latency ergonomics;
+   - *(a)* Run a thin internal PTY attach command per surface (note: `rex` CLI documents `block stream`, not an interactive `rex attach`; installed `herdr 0.9.5` exposes `terminal attach`) — simplest path to test lifecycle/activity separately from presentation, though SSH attachment, escape-key interception, and exclusive ownership must be validated;
    - *(b)* Embed custom I/O streams directly into `libghostty` (check whether public/stable APIs expose this without forking Ghostty deeply).
-   - Also check whether keeping Ghostty's `libghostty` fork surface area small is sustainable across Ghostty upgrades.
+   - **Important caveat:** Ghostty's `include/ghostty.h` explicitly treats the full `libghostty` / `GhosttyKit` C API as an **internal** API and discourages external use; Ghostty's own `SurfaceView_AppKit.swift` carries substantial focus, keyboard, and IME glue. Plan for version pinning and maintenance rather than "out of the box" stability.
 4. **First backend choice:**
    Should MVP target **Rex Server** first (leverages protocol findings in `archive/rexfold/internal/rex/`, closed-source server binary pinned to fast-moving preview APIs), **Herdr** first (if local/remote workflow is easier), or something else?
 5. **Scope & licensing:**
@@ -111,3 +111,25 @@ Before committing to a full app build, run three small gates:
 - Full plugin/extension marketplace or Lua compatibility layer.
 - Bundling or redistributing closed-source Rex binaries.
 - Rewriting a server-side terminal multiplexer daemon from scratch.
+
+## 7. Codex (`gpt-6.3-astra`) Review Summary (2026-12-20)
+
+Codex reviewed this plan read-only against `archive/rexfold/` and external docs (Rex, Ghostty, Herdr). Overall verdict: **product direction is sound, architecture is prematurely confident — revise before Gate 0.**
+
+### Key Discrepancies & Blind Spots Caught
+1. **`GhosttyKit` is an internal API, not a stable SDK:** Ghostty's `include/ghostty.h` discourages external use, and `SurfaceView_AppKit.swift` implements substantial focus/keyboard/IME glue. Budget for version pinning and ongoing maintenance.
+2. **RexFold proved transport, not terminal restoration:** `archive/rexfold/internal/rex/integration_test.go:61-169` verifies control RPC (`session.attach` -> `session.own_block` -> `data.connect`) and a separate binary WebSocket starting with a `GHOSTSNP\x01\x00` snapshot plus nonce-tagged resize APCs (`\x1b_rex1;<nonce>;`). `terminal.go:115-119` forwards frames opaquely. ReGroup must solve **restoring that snapshot**; Rex CLI documents `block stream`, not an interactive `rex attach`.
+3. **Activity states are not automatically portable:** Rex depends on program-reported status; Herdr also uses detection and seen-state semantics. Define `unknown`, `stale`, `blocked`, and `completed` explicitly before designing indicators.
+4. **Remote access / SSH is unsolved:** `archive/rexfold/internal/rex/endpoint.go:35-54` supports only `unix`, `http(s)`, and `ws(s)` (no SSH), and Rex recommends SSH because its network trust model lacks independent caller authentication.
+
+### Codex Recommendations on Open Decisions
+- **Q2 (Option A vs. B):** **Option A (aggregated Project tab bar) with Work Root filtering**, persistent host labels, and an explicit target picker when creating new tabs — preserving cross-machine aggregation as the core workflow.
+- **Q3 (I/O boundary):** **PTY attach first** (decoupling lifecycle/activity control from terminal presentation). Avoid custom Ghostty I/O unless a proven limitation justifies maintaining a fork.
+- **Q4 (First backend):** **Herdr first** (`herdr 0.9.5` is installed locally and documents direct `terminal attach`). Validate SSH attachment, escape-key interception, and exclusive ownership. Keep Rex as a candidate if `GHOSTSNP` snapshot restoration proves tractable.
+
+### Five Changes to Make Before Starting Gate 0
+1. Split Gate 0 into three independent experiments: (a) `GhosttyKit` embedding, (b) local session attachment, and (c) remote recovery. Drop the combined 1–2-day estimate.
+2. Require faithful restoration of an existing running TUI, scrollback, resize, IME, clipboard, and reconnect **without process restart**.
+3. Specify stable backend IDs, detach vs. terminate semantics, ownership conflicts, and offline write restrictions (retaining RexFold's close-target ID pinning safeguards from `archive/rexfold/plans/rexfold.md:18-22`).
+4. Define SSH authentication and activity-state contracts before designing sidebar indicators.
+5. Add a dependency and licensing inventory (addressing archived-code reuse from unlicensed `archive/rexfold/` per `archive/rexfold/PROVENANCE.md:7-21`, plus bundled dependency notices).

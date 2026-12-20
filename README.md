@@ -21,5 +21,16 @@ Gate 0 and Gate 1 are complete; Phase 2 vertical slice (`Swift/AppKit + GhosttyK
 
 - **Active plan:** [plans/motivation-plan.md](plans/motivation-plan.md)
 - **Design & contracts:** [docs/ui-spec.md](docs/ui-spec.md) · [docs/sidebar-mockup.html](docs/sidebar-mockup.html) · [docs/contracts.md](docs/contracts.md) · [docs/licensing-inventory.md](docs/licensing-inventory.md)
-- **Gate 0 reports:** [spikes/ghosttykit/REPORT.md](spikes/ghosttykit/REPORT.md) · [spikes/herdr-attach/REPORT.md](spikes/herdr-attach/REPORT.md) · [spikes/rex-snapshot/REPORT.md](spikes/rex-snapshot/REPORT.md)
+- **Gate 0 reports:** [spikes/ghosttykit/REPORT.md](spikes/ghosttykit/REPORT.md) · [spikes/herdr-attach/REPORT.md](spikes/herdr-attach/REPORT.md) · [spikes/rex-snapshot/REPORT.md](spikes/rex-snapshot/REPORT.md) · [spikes/herdr-remote/REPORT.md](spikes/herdr-remote/REPORT.md)
 - **Archived attempt:** [archive/rexfold/](archive/rexfold/) — earlier Go local-relay prototype archived on 2026-12-20; see [archive/rexfold/RETROSPECTIVE.md](archive/rexfold/RETROSPECTIVE.md).
+
+## Build & Test (macOS, Xcode command-line tools)
+
+```bash
+./app/build.sh              # fetches pinned GhosttyKit (app/GhosttyKit.lock, SHA-256 verified) into app/.build/vendor, then builds ReGroup.app
+./app/bridge/build.sh       # builds regroup-herdr-bridge
+./app/test.sh               # TabReconciler unit tests (Foundation only)
+./app/scripts/run-sandbox.sh  # launches ReGroup against a disposable /tmp Herdr sandbox
+```
+
+Set `GHOSTTY_XCFRAMEWORK=/path/to/GhosttyKit.xcframework` to build against a different copy (for example a source build of Ghostty).

@@ -171,15 +171,24 @@ extension ReGroupAppDelegate {
         let cwd = root.workingDirectory
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             do {
-                _ = try client.createTab(workspaceID: wsID, label: nil, cwd: cwd)
+                let created = try client.createTab(workspaceID: wsID, label: nil, cwd: cwd)
+                let createdTabID = HerdrSocketClient.createdTabID(from: created)
+                if createdTabID == nil {
+                    NSLog("[ReGroup] tab.create returned no tab_id; falling back to last tab in work root")
+                }
                 let snap = try client.fetchSnapshot()
                 DispatchQueue.main.async {
-                    self?.snapshotsByEndpoint[epID] = snap
-                    self?.reconcileAllProjects()
-                    if let newest = self?.tabsByProject[root.projectID]?.last(where: { $0.workRootID == root.id }) {
-                        self?.activeTabKeyByProject[root.projectID] = newest.id
+                    guard let self else { return }
+                    self.snapshotsByEndpoint[epID] = snap
+                    self.reconcileAllProjects()
+                    if let key = TabReconciler.keyForCreatedTab(
+                        in: self.tabsByProject[root.projectID] ?? [],
+                        workRoot: root,
+                        createdTabID: createdTabID
+                    ) {
+                        self.activeTabKeyByProject[root.projectID] = key
                     }
-                    self?.renderUI()
+                    self.renderUI()
                 }
             } catch {
                 NSLog("[ReGroup] tab.create failed: %@", error.localizedDescription)

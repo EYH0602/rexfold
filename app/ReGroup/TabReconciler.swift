@@ -53,16 +53,17 @@ struct TabReconciler {
                 ))
             }
 
-            // Order by project-local tabOrder; append newly discovered tabs at the end.
+            // Order by project-local tabOrder; tabs not in tabOrder keep discovery order
+            // (work root order in config, then Herdr tab number) so new tabs land at the end.
             let orderIndex = Dictionary(
                 uniqueKeysWithValues: project.tabOrder.enumerated().map { ($0.element.tabKey, $0.offset) }
             )
-            discovered.sort { a, b in
-                let ia = orderIndex[a.id] ?? Int.max
-                let ib = orderIndex[b.id] ?? Int.max
+            discovered = discovered.enumerated().sorted { a, b in
+                let ia = orderIndex[a.element.id] ?? Int.max
+                let ib = orderIndex[b.element.id] ?? Int.max
                 if ia != ib { return ia < ib }
-                return a.title < b.title
-            }
+                return a.offset < b.offset
+            }.map(\.element)
             newTabsByProject[project.id] = discovered
 
             // Ensure active tab stays valid
@@ -142,6 +143,22 @@ struct TabReconciler {
             ))
         }
         return result
+    }
+
+    /// Picks the tab to activate after `tab.create` in `workRoot`.
+    ///
+    /// Matches the backend-reported `createdTabID` within the work root's endpoint and session;
+    /// falls back to the last tab of that work root when the ID is missing or not yet in the snapshot.
+    static func keyForCreatedTab(in tabs: [TabRecord], workRoot: WorkRoot, createdTabID: String?) -> String? {
+        if let createdTabID,
+           let match = tabs.first(where: {
+               $0.ref.endpointID == workRoot.endpointID
+                   && $0.ref.sessionID == workRoot.remoteSessionID
+                   && $0.ref.tabID == createdTabID
+           }) {
+            return match.id
+        }
+        return tabs.last(where: { $0.workRootID == workRoot.id })?.id
     }
 
     static func buildLayoutTree(

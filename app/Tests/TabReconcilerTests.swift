@@ -121,22 +121,85 @@ func testSkipsWorkRootWithUnknownEndpoint() {
     expectEqual(res.tabsByProject[prjA]?.map(\.title).sorted(), ["dev", "tests"], "gpu root ignored")
 }
 
-func testTabOrderWinsThenUnorderedAppendedByTitle() {
+func testTabOrderWinsThenUnorderedKeepDiscoveryOrder() {
     let tTests = RemoteRef(endpointID: epMac, backendKind: .herdr, sessionID: "w1", tabID: "t2", paneID: nil, terminalID: nil)
     let tTrain = RemoteRef(endpointID: epGPU, backendKind: .herdr, sessionID: "w1", tabID: "g1", paneID: nil, terminalID: nil)
     let res = run(reconciler(config: baseConfig(tabOrderA: [tTrain, tTests]), snaps: [epMac: macSnap, epGPU: gpuSnap]))
     expectEqual(res.tabsByProject[prjA]?.map(\.title), ["train", "tests", "dev"], "tabOrder then remainder")
 }
 
-func testUnorderedTabsSortByTitleNotHerdrNumber() {
-    // Pins current behavior: without tabOrder, Herdr tab numbers are discarded in favor of title order.
-    let snap = snapshot(tabs: [tab("t1", ws: "w1", label: "zeta", number: 1), tab("t2", ws: "w1", label: "alpha", number: 2)],
+func testUnorderedTabsKeepHerdrNumberOrder() {
+    let snap = snapshot(tabs: [tab("t2", ws: "w1", label: "alpha", number: 2), tab("t1", ws: "w1", label: "zeta", number: 1)],
                         panes: [pane("p1", tab: "t1", ws: "w1"), pane("p2", tab: "t2", ws: "w1")])
     let res = run(reconciler(snaps: [epMac: snap]))
-    expectEqual(res.tabsByProject[prjA]?.map(\.title), ["alpha", "zeta"], "title order")
+    expectEqual(res.tabsByProject[prjA]?.map(\.title), ["zeta", "alpha"], "Herdr number order, not title")
 }
 
-func testEmptyLabelFallsBackToFirstPaneTitleThenTabID() {
+func testUnorderedTabsFollowWorkRootConfigOrder() {
+    // Config lists wr_mac before wr_gpu, so the mac tab comes first even though "alpha" < "zeta".
+    let snap = snapshot(tabs: [tab("t1", ws: "w1", label: "zeta", number: 1)], panes: [pane("p1", tab: "t1", ws: "w1")])
+    let gpu = snapshot(tabs: [tab("g1", ws: "w1", label: "alpha", number: 1)], panes: [pane("gp1", tab: "g1", ws: "w1")])
+    let res = run(reconciler(snaps: [epMac: snap, epGPU: gpu]))
+    expectEqual(res.tabsByProject[prjA]?.map(\.title), ["zeta", "alpha"], "work root order")
+}
+
+func testNumericDefaultLabelsDoNotReorder() {
+    // Herdr labels new tabs with their number; "10" < "2" < "dev" as strings must not matter.
+    let snap = snapshot(
+        tabs: [tab("t1", ws: "w1", label: "dev", number: 1), tab("t2", ws: "w1", label: "2", number: 2),
+               tab("t10", ws: "w1", label: "10", number: 10)],
+        panes: [pane("p1", tab: "t1", ws: "w1"), pane("p2", tab: "t2", ws: "w1"), pane("p10", tab: "t10", ws: "w1")])
+    let res = run(reconciler(snaps: [epMac: snap]))
+    expectEqual(res.tabsByProject[prjA]?.map(\.title), ["dev", "2", "10"], "numeric labels keep number order")
+}
+
+// MARK: - New tab selection (Cmd-T)
+
+func testCreatedTabIsSelectedByBackendID() {
+    // Regression: Cmd-T used to pick the last tab in title order, not the tab Herdr just created.
+    let before = snapshot(tabs: [tab("w1:t1", ws: "w1", label: "dev", number: 1), tab("w1:t2", ws: "w1", label: "tests", number: 2)],
+                          panes: [pane("p1", tab: "w1:t1", ws: "w1"), pane("p2", tab: "w1:t2", ws: "w1")])
+    let after = snapshot(tabs: before.tabs + [tab("w1:t3", ws: "w1", label: "3", number: 3)],
+                         panes: before.panes + [pane("p3", tab: "w1:t3", ws: "w1")])
+    let tabs = run(reconciler(snaps: [epMac: after, epGPU: gpuSnap])).tabsByProject[prjA] ?? []
+    let macRoot = baseConfig().workRoots[0]
+    expectEqual(TabReconciler.keyForCreatedTab(in: tabs, workRoot: macRoot, createdTabID: "w1:t3"),
+                "ep_mac|w1|w1:t3", "selects created tab")
+    expectEqual(tabs.last { $0.workRootID == wrMac }?.title, "3", "created tab is last in its work root")
+}
+
+func testCreatedTabMatchIsScopedToWorkRootEndpoint() {
+    // Same tab ID on another machine must not be selected.
+    let mac = snapshot(tabs: [tab("w1:t1", ws: "w1", label: "dev", number: 1)], panes: [pane("p1", tab: "w1:t1", ws: "w1")])
+    let gpu = snapshot(tabs: [tab("w1:t1", ws: "w1", label: "train", number: 1), tab("w1:t2", ws: "w1", label: "2", number: 2)],
+                       panes: [pane("g1", tab: "w1:t1", ws: "w1"), pane("g2", tab: "w1:t2", ws: "w1")])
+    let tabs = run(reconciler(snaps: [epMac: mac, epGPU: gpu])).tabsByProject[prjA] ?? []
+    let gpuRoot = baseConfig().workRoots[1]
+    expectEqual(TabReconciler.keyForCreatedTab(in: tabs, workRoot: gpuRoot, createdTabID: "w1:t1"),
+                "ep_gpu|w1|w1:t1", "matches on gpu endpoint only")
+}
+
+func testCreatedTabFallsBackToLastTabInWorkRoot() {
+    let tabs = run(reconciler(snaps: [epMac: macSnap, epGPU: gpuSnap])).tabsByProject[prjA] ?? []
+    let macRoot = baseConfig().workRoots[0]
+    let lastMac = tabs.last { $0.workRootID == wrMac }?.id
+    expectEqual(TabReconciler.keyForCreatedTab(in: tabs, workRoot: macRoot, createdTabID: nil), lastMac, "nil ID")
+    expectEqual(TabReconciler.keyForCreatedTab(in: tabs, workRoot: macRoot, createdTabID: "not-yet-visible"), lastMac,
+                "ID missing from snapshot")
+    expect(TabReconciler.keyForCreatedTab(in: [], workRoot: macRoot, createdTabID: "x") == nil, "no tabs -> nil")
+}
+
+func testCreatedTabIDParsing() {
+    // Shape observed from Herdr 0.9.5 tab.create over the socket.
+    let result: [String: Any] = ["type": "tab_created",
+                                 "tab": ["tab_id": "w1:t2", "workspace_id": "w1", "number": 2, "label": "2"],
+                                 "root_pane": ["pane_id": "w1:p3"]]
+    expectEqual(HerdrSocketClient.createdTabID(from: result), "w1:t2", "tab.tab_id")
+    expect(HerdrSocketClient.createdTabID(from: [:]) == nil, "missing tab -> nil")
+    expect(HerdrSocketClient.createdTabID(from: ["tab": ["tab_id": 2]]) == nil, "non-string ID -> nil")
+}
+
+func testEmptyLabelFallsBackToFirstPaneTitle() {
     let snap = snapshot(tabs: [tab("t1", ws: "w1", number: 1), tab("t2", ws: "w1", number: 2)],
                         panes: [pane("p1", tab: "t1", ws: "w1", title: "vim"), pane("p2", tab: "t2", ws: "w1", title: "")])
     let titles = run(reconciler(snaps: [epMac: snap])).tabsByProject[prjA]?.map(\.title) ?? []
@@ -264,9 +327,15 @@ enum TabReconcilerTestRunner {
             ("aggregatesTabsAcrossMachinesPerProject", testAggregatesTabsAcrossMachinesPerProject),
             ("skipsTabsWithoutPanes", testSkipsTabsWithoutPanes),
             ("skipsWorkRootWithUnknownEndpoint", testSkipsWorkRootWithUnknownEndpoint),
-            ("tabOrderWinsThenUnorderedAppendedByTitle", testTabOrderWinsThenUnorderedAppendedByTitle),
-            ("unorderedTabsSortByTitleNotHerdrNumber", testUnorderedTabsSortByTitleNotHerdrNumber),
-            ("emptyLabelFallsBackToFirstPaneTitle", testEmptyLabelFallsBackToFirstPaneTitleThenTabID),
+            ("tabOrderWinsThenUnorderedKeepDiscoveryOrder", testTabOrderWinsThenUnorderedKeepDiscoveryOrder),
+            ("unorderedTabsKeepHerdrNumberOrder", testUnorderedTabsKeepHerdrNumberOrder),
+            ("unorderedTabsFollowWorkRootConfigOrder", testUnorderedTabsFollowWorkRootConfigOrder),
+            ("numericDefaultLabelsDoNotReorder", testNumericDefaultLabelsDoNotReorder),
+            ("createdTabIsSelectedByBackendID", testCreatedTabIsSelectedByBackendID),
+            ("createdTabMatchIsScopedToWorkRootEndpoint", testCreatedTabMatchIsScopedToWorkRootEndpoint),
+            ("createdTabFallsBackToLastTabInWorkRoot", testCreatedTabFallsBackToLastTabInWorkRoot),
+            ("createdTabIDParsing", testCreatedTabIDParsing),
+            ("emptyLabelFallsBackToFirstPaneTitle", testEmptyLabelFallsBackToFirstPaneTitle),
             ("missingSnapshotKeepsPreviousTabsReadOnly", testMissingSnapshotKeepsPreviousTabsReadOnly),
             ("missingSnapshotWithoutHistoryYieldsNoTabs", testMissingSnapshotWithoutHistoryYieldsNoTabs),
             ("staleSnapshotOnOfflineEndpointIsReadOnly", testStaleSnapshotOnOfflineEndpointIsReadOnly),

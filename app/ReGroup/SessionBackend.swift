@@ -339,6 +339,11 @@ final class HerdrSocketClient: @unchecked Sendable {
         return try callRPC(method: "tab.create", params: params)
     }
 
+    /// Extracts the new tab ID from a `tab.create` result (`{"tab": {"tab_id": ...}}` in Herdr 0.9.5).
+    static func createdTabID(from result: [String: Any]) -> String? {
+        (result["tab"] as? [String: Any])?["tab_id"] as? String
+    }
+
     func splitPane(targetPaneID: String, axis: SplitAxis, cwd: String?) throws -> [String: Any] {
         var params: [String: Any] = [
             "target_pane_id": targetPaneID,

@@ -1,0 +1,1473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ReGroup — 4-Level Sidebar &amp; Tab Bar Prototype</title>
+<style>
+  :root {
+    /* Calm dark-mode tokens matching docs/ui-spec.md */
+    --bg-outer:         #090a0c;
+    --bg-canvas:        #0f1013;
+    --bg-pane-active:   #121317;
+    --bg-sidebar:       #141519;
+    --bg-tabbar:        #141519;
+    --bg-elevated:      #1b1d23;
+    --bg-hover:         rgba(255, 255, 255, 0.042);
+    --bg-selected:      rgba(255, 255, 255, 0.072);
+    --bg-chip:          rgba(255, 255, 255, 0.06);
+    --bg-banner-muted:  rgba(255, 255, 255, 0.032);
+
+    --border-hairline:  rgba(255, 255, 255, 0.065);
+    --border-strong:    rgba(255, 255, 255, 0.12);
+    --border-focus:     rgba(122, 162, 216, 0.48);
+
+    --text-primary:     #e4e7ec;
+    --text-secondary:   #a0a6b2;
+    --text-tertiary:    #6f7684;
+    --text-quaternary:  #4f5561;
+
+    --state-working:    #7aa2d8;
+    --state-waiting:    #c9a462;
+    --state-blocked:    #c97b7b;
+    --state-completed:  #75a98f;
+    --state-stale:      #636976;
+    --state-unknown:    #4b515c;
+    --state-offline:    #585e6a;
+
+    --term-green:       #7ec29b;
+    --term-blue:        #84a9dc;
+    --term-amber:       #d1b27a;
+    --term-rose:        #d28c8c;
+    --term-muted:       #5c6370;
+
+    --font-ui:   -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", sans-serif;
+    --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    --sidebar-w: 252px;
+    --topbar-h:  38px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    height: 100%;
+    background: var(--bg-outer);
+    color: var(--text-primary);
+    font-family: var(--font-ui);
+    -webkit-font-smoothing: antialiased;
+    font-size: 13px;
+    overflow: hidden;
+  }
+
+  body {
+    display: flex;
+    flex-direction: column;
+    padding: 18px 20px 14px;
+    gap: 12px;
+  }
+
+  /* ── App Window Frame ── */
+  .window {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: row;
+    background: var(--bg-canvas);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65), 0 0 0 0.5px rgba(255, 255, 255, 0.04) inset;
+    position: relative;
+  }
+
+  /* ── Left 4-Level Sidebar ── */
+  .sidebar {
+    width: var(--sidebar-w);
+    flex-shrink: 0;
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border-hairline);
+    display: flex;
+    flex-direction: column;
+    user-select: none;
+  }
+
+  .sidebar-top {
+    height: var(--topbar-h);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 12px 0 14px;
+    flex-shrink: 0;
+  }
+
+  .traffic-lights {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .tl {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    opacity: 0.78;
+  }
+  .tl.red    { background: #e06c64; }
+  .tl.yellow { background: #d6a94f; }
+  .tl.green  { background: #5fb06c; }
+
+  .sidebar-brand {
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    color: var(--text-quaternary);
+  }
+
+  .tree {
+    flex: 1;
+    overflow-y: auto;
+    padding: 4px 8px 14px;
+  }
+
+  .group-block { margin-top: 14px; }
+  .group-block:first-child { margin-top: 4px; }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 120ms ease-out, color 120ms ease-out;
+    position: relative;
+  }
+
+  .group-row {
+    height: 24px;
+    padding: 0 8px;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--text-quaternary);
+  }
+  .group-row:hover { background: var(--bg-hover); color: var(--text-tertiary); }
+
+  .project-row {
+    height: 28px;
+    padding: 0 8px 0 6px;
+    font-size: 13px;
+    font-weight: 450;
+    letter-spacing: -0.01em;
+    color: var(--text-secondary);
+    margin-top: 1px;
+  }
+  .project-row:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .project-row.selected {
+    background: var(--bg-selected);
+    color: var(--text-primary);
+    font-weight: 550;
+  }
+
+  .root-row {
+    height: 24px;
+    padding: 0 8px 0 26px;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text-tertiary);
+    margin-top: 1px;
+  }
+  .root-row.inspect-mode {
+    height: auto;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    align-items: flex-start;
+  }
+  .root-row:hover { background: var(--bg-hover); color: var(--text-secondary); }
+  .root-row.selected {
+    background: var(--bg-selected);
+    color: var(--text-primary);
+    font-weight: 500;
+  }
+  .root-row.offline .row-label {
+    color: var(--text-quaternary);
+  }
+
+  .chevron {
+    width: 12px;
+    height: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-quaternary);
+    font-size: 9px;
+    flex-shrink: 0;
+    transition: transform 120ms ease-out;
+  }
+  .chevron.collapsed { transform: rotate(-90deg); }
+
+  .row-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .row-label {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .row-meta {
+    display: none;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-quaternary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .inspect-mode .row-meta { display: block; }
+
+  .row-trail {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    flex-shrink: 0;
+    min-width: 14px;
+  }
+
+  .count {
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-quaternary);
+    font-weight: 450;
+  }
+
+  .row-action {
+    display: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    border: none;
+    background: transparent;
+    color: var(--text-tertiary);
+    cursor: pointer;
+    font-size: 13px;
+    line-height: 1;
+    align-items: center;
+    justify-content: center;
+  }
+  .row-action:hover { background: rgba(255,255,255,0.08); color: var(--text-primary); }
+  .row:hover .row-action,
+  .inspect-mode .row-action { display: inline-flex; }
+  .row:hover .count { display: none; }
+
+  /* ── Subtle Low-Chroma Dots ── */
+  .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    display: inline-block;
+  }
+  .dot.working {
+    background: var(--state-working);
+    animation: gentlePulse 2.2s ease-in-out infinite;
+  }
+  .dot.waiting { background: var(--state-waiting); }
+  .dot.blocked {
+    background: var(--state-blocked);
+    box-shadow: 0 0 0 2.5px rgba(201, 123, 123, 0.16);
+  }
+  .dot.completed {
+    background: transparent;
+    border: 1.5px solid var(--state-completed);
+  }
+  .dot.stale {
+    width: 5px;
+    height: 5px;
+    background: var(--state-stale);
+  }
+  .dot.unknown {
+    background: transparent;
+    border: 1px solid var(--state-unknown);
+    opacity: 0;
+  }
+  .inspect-mode .dot.unknown,
+  .tab:hover .dot.unknown,
+  .row:hover .dot.unknown {
+    opacity: 0.7;
+  }
+  .dot.offline {
+    width: 7px;
+    height: 7px;
+    background: transparent;
+    border: 1.25px dashed var(--state-offline);
+  }
+
+  @keyframes gentlePulse {
+    0%, 100% { opacity: 1; }
+    50%      { opacity: 0.42; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dot.working { animation: none; }
+  }
+
+  .sidebar-foot {
+    border-top: 1px solid var(--border-hairline);
+    padding: 8px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--text-quaternary);
+  }
+  .shortcut-hint {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-quaternary);
+  }
+
+  /* ── Right Workspace Area ── */
+  .main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-canvas);
+  }
+
+  .tabbar {
+    height: var(--topbar-h);
+    background: var(--bg-tabbar);
+    border-bottom: 1px solid var(--border-hairline);
+    display: flex;
+    align-items: center;
+    padding: 0 10px;
+    gap: 6px;
+    flex-shrink: 0;
+    position: relative;
+  }
+
+  .filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 5px;
+    background: var(--bg-chip);
+    border: 1px solid var(--border-hairline);
+    font-size: 11px;
+    color: var(--text-secondary);
+    flex-shrink: 0;
+    cursor: pointer;
+  }
+  .filter-chip:hover { border-color: var(--border-strong); color: var(--text-primary); }
+  .filter-chip .mono { font-family: var(--font-mono); font-size: 10.5px; }
+  .filter-chip .x { color: var(--text-quaternary); font-size: 12px; line-height: 1; }
+
+  .tabs {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+
+  .tab {
+    height: 26px;
+    min-width: 84px;
+    max-width: 230px;
+    padding: 0 10px 0 9px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    flex-shrink: 0;
+    position: relative;
+    transition: background 120ms ease-out, color 120ms ease-out;
+  }
+  .tab:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .tab.active {
+    background: var(--bg-selected);
+    color: var(--text-primary);
+    font-weight: 500;
+  }
+  .tab.offline {
+    opacity: 0.58;
+    border-bottom: 1px dashed var(--state-offline);
+    border-bottom-left-radius: 2px;
+    border-bottom-right-radius: 2px;
+  }
+
+  .tab-host {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--text-quaternary);
+    flex-shrink: 0;
+  }
+  .tab.active .tab-host { color: var(--text-tertiary); }
+
+  .tab-title {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .tab-close {
+    width: 0;
+    height: 15px;
+    margin-left: -5px;
+    overflow: hidden;
+    border-radius: 4px;
+    border: none;
+    background: transparent;
+    color: var(--text-quaternary);
+    cursor: pointer;
+    font-size: 12px;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    transition: opacity 120ms ease-out, width 120ms ease-out, margin-left 120ms ease-out;
+  }
+  .tab:hover .tab-close,
+  .tab.active:hover .tab-close { width: 15px; margin-left: 0; opacity: 1; }
+  .tab-close:hover { background: rgba(255,255,255,0.09); color: var(--text-primary); }
+
+  .tabbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+  .icon-btn {
+    height: 24px;
+    padding: 0 7px;
+    border-radius: 5px;
+    border: none;
+    background: transparent;
+    color: var(--text-tertiary);
+    cursor: pointer;
+    font-size: 12px;
+    font-family: var(--font-ui);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    transition: background 120ms ease-out, color 120ms ease-out;
+  }
+  .icon-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+
+  /* ── Offline Read-Only Strip ── */
+  .offline-banner {
+    display: none;
+    height: 28px;
+    padding: 0 14px;
+    background: var(--bg-banner-muted);
+    border-bottom: 1px solid var(--border-hairline);
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--text-tertiary);
+    flex-shrink: 0;
+  }
+  .offline-banner.visible { display: flex; }
+  .offline-banner-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .reconnect-btn {
+    height: 20px;
+    padding: 0 8px;
+    border-radius: 4px;
+    background: transparent;
+    border: 1px solid var(--border-strong);
+    color: var(--text-secondary);
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .reconnect-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+
+  /* ── Split Terminal Panes ── */
+  .panes {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: row;
+  }
+
+  .pane {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-canvas);
+    position: relative;
+  }
+  .pane.focused {
+    background: var(--bg-pane-active);
+  }
+  .pane + .pane {
+    border-left: 1px solid var(--border-hairline);
+  }
+
+  .pane-header {
+    height: 24px;
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.035);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--text-quaternary);
+    flex-shrink: 0;
+  }
+  .pane.focused .pane-header {
+    color: var(--text-tertiary);
+  }
+  .pane-header-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .pane-header-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .term {
+    flex: 1;
+    overflow: auto;
+    padding: 14px 16px;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    line-height: 1.58;
+    color: #c8cdd6;
+    white-space: pre-wrap;
+  }
+  .pane.read-only .term { opacity: 0.56; }
+
+  .t-dim   { color: var(--term-muted); }
+  .t-blue  { color: var(--term-blue); }
+  .t-green { color: var(--term-green); }
+  .t-amber { color: var(--term-amber); }
+  .t-rose  { color: var(--term-rose); }
+  .t-hi    { color: var(--text-primary); }
+
+  .cursor {
+    display: inline-block;
+    width: 7px;
+    height: 14px;
+    background: var(--text-primary);
+    opacity: 0.72;
+    vertical-align: -2px;
+  }
+  .pane.read-only .cursor {
+    background: transparent;
+    border: 1px solid var(--text-quaternary);
+  }
+
+  /* ── Popover: New Tab Target Picker ── */
+  .popover-backdrop {
+    display: none;
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    background: rgba(0, 0, 0, 0.25);
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 48px;
+  }
+  .popover-backdrop.open { display: flex; }
+
+  .popover {
+    width: 380px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65);
+    overflow: hidden;
+  }
+  .popover-head {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border-hairline);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 550;
+    color: var(--text-primary);
+  }
+  .popover-head span.sub {
+    font-weight: 400;
+    font-size: 11px;
+    color: var(--text-tertiary);
+  }
+  .picker-list {
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .picker-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    border: 1px solid transparent;
+  }
+  .picker-item:hover,
+  .picker-item.active {
+    background: var(--bg-selected);
+    border-color: var(--border-hairline);
+  }
+  .picker-item.disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .picker-item-left {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .picker-alias {
+    font-size: 12.5px;
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .picker-path {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--text-tertiary);
+  }
+  .picker-key {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-quaternary);
+  }
+
+  /* ── Modal: Pinned Close-Target Confirmation ── */
+  .modal-body {
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 12.5px;
+    color: var(--text-secondary);
+    line-height: 1.5;
+  }
+  .pinned-card {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--border-hairline);
+    border-radius: 7px;
+    padding: 9px 11px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-tertiary);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .pinned-card strong {
+    color: var(--text-primary);
+    font-weight: 500;
+  }
+  .modal-note {
+    font-size: 11px;
+    color: var(--text-tertiary);
+  }
+  .modal-actions {
+    padding: 10px 14px;
+    border-top: 1px solid var(--border-hairline);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .btn {
+    height: 26px;
+    padding: 0 11px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-family: var(--font-ui);
+    cursor: pointer;
+    border: 1px solid var(--border-strong);
+    background: transparent;
+    color: var(--text-secondary);
+  }
+  .btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .btn.danger {
+    background: rgba(201, 123, 123, 0.16);
+    border-color: rgba(201, 123, 123, 0.38);
+    color: #e2b4b4;
+  }
+  .btn.danger:hover {
+    background: rgba(201, 123, 123, 0.26);
+  }
+
+  /* ── External Prototype Control Bar (NOT part of ReGroup chrome) ── */
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 14px;
+    background: #111216;
+    border: 1px solid var(--border-hairline);
+    border-radius: 9px;
+    font-size: 11.5px;
+    color: var(--text-tertiary);
+  }
+  .ctrl-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .ctrl-label {
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-quaternary);
+    margin-right: 2px;
+  }
+  .seg {
+    display: inline-flex;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid var(--border-hairline);
+    border-radius: 6px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .seg button {
+    height: 22px;
+    padding: 0 9px;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text-tertiary);
+    font-size: 11px;
+    font-family: var(--font-ui);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: background 120ms ease-out, color 120ms ease-out;
+  }
+  .seg button:hover { color: var(--text-secondary); }
+  .seg button.active {
+    background: rgba(255,255,255,0.09);
+    color: var(--text-primary);
+  }
+
+  .toast {
+    position: absolute;
+    bottom: 14px;
+    right: 16px;
+    padding: 8px 12px;
+    border-radius: 7px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    color: var(--text-secondary);
+    font-size: 11.5px;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.5);
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(6px);
+    transition: opacity 160ms ease-out, transform 160ms ease-out;
+    z-index: 40;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+
+  <!-- ── ReGroup App Window Mockup ── -->
+  <div class="window" id="appWindow">
+    <aside class="sidebar">
+      <div class="sidebar-top">
+        <div class="traffic-lights">
+          <span class="tl red"></span>
+          <span class="tl yellow"></span>
+          <span class="tl green"></span>
+        </div>
+        <span class="sidebar-brand">ReGroup</span>
+      </div>
+
+      <nav class="tree" id="sidebarTree" aria-label="Workspace hierarchy"></nav>
+
+      <div class="sidebar-foot">
+        <span id="modeBadge">Option A · Aggregated</span>
+        <span class="shortcut-hint">⌘K</span>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="tabbar">
+        <button class="filter-chip" id="filterChip" style="display:none;" title="Clear Work Root filter (Esc)">
+          <span class="mono" id="filterChipText"></span>
+          <span class="x">×</span>
+        </button>
+
+        <div class="tabs" id="tabList"></div>
+
+        <div class="tabbar-actions">
+          <button class="icon-btn" id="newTabBtn" title="New Tab (⌘T)">+ Tab</button>
+          <button class="icon-btn" id="closeBtn" title="Pinned Close Confirmation (⌘W)">⌘W</button>
+        </div>
+      </header>
+
+      <div class="offline-banner" id="offlineBanner">
+        <div class="offline-banner-left">
+          <span class="dot offline"></span>
+          <span id="offlineBannerText">Disconnected from host · Read-only · No input queued</span>
+        </div>
+        <button class="reconnect-btn" id="reconnectBtn">Reconnect</button>
+      </div>
+
+      <section class="panes" id="panesArea"></section>
+    </main>
+
+    <!-- Target Picker Popover (⌘T in Option A unfiltered view) -->
+    <div class="popover-backdrop" id="pickerModal">
+      <div class="popover" role="dialog" aria-label="Choose Work Root for new tab">
+        <div class="popover-head">
+          <span>New Tab — Choose Work Root</span>
+          <span class="sub">⌘T · Enter to open</span>
+        </div>
+        <div class="picker-list" id="pickerList"></div>
+      </div>
+    </div>
+
+    <!-- Pinned Close Confirmation Modal (⌘W) -->
+    <div class="popover-backdrop" id="closeModal">
+      <div class="popover" role="dialog" aria-label="Confirm close pinned target">
+        <div class="popover-head">
+          <span>Terminate Pinned Pane?</span>
+          <span class="sub">ID locked</span>
+        </div>
+        <div class="modal-body">
+          <div>Closing sends a single non-retrying terminate command to the pinned target captured when this dialog opened:</div>
+          <div class="pinned-card" id="pinnedCard"></div>
+          <div class="modal-note" id="pinnedDriftNote">Active view matches pinned target.</div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn" id="simulateDriftBtn" title="Reorder/focus another tab while dialog stays open">Simulate focus change</button>
+          <div style="display:flex; gap:6px;">
+            <button class="btn" id="cancelCloseBtn">Cancel</button>
+            <button class="btn danger" id="confirmCloseBtn">Terminate</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+  </div>
+
+  <!-- ── Prototype Controls (outside the app window) ── -->
+  <div class="controls">
+    <div class="ctrl-group">
+      <span class="ctrl-label">Layout</span>
+      <div class="seg" id="layoutToggle">
+        <button data-mode="A" class="active">Option A · Aggregated</button>
+        <button data-mode="B">Option B · Drill-Down</button>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Density</span>
+      <div class="seg" id="densityToggle">
+        <button data-inspect="false" class="active">At Rest</button>
+        <button data-inspect="true">Hover / Inspect</button>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Active Tab State</span>
+      <div class="seg" id="stateToggle">
+        <button data-state="working" class="active"><span class="dot working"></span>working</button>
+        <button data-state="waiting"><span class="dot waiting"></span>waiting</button>
+        <button data-state="blocked"><span class="dot blocked"></span>blocked</button>
+        <button data-state="completed"><span class="dot completed"></span>completed</button>
+        <button data-state="stale"><span class="dot stale"></span>stale</button>
+        <button data-state="unknown"><span class="dot unknown" style="opacity:.85"></span>unknown</button>
+        <button data-state="offline"><span class="dot offline"></span>offline</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  const PRECEDENCE = { blocked: 6, waiting: 5, working: 4, completed: 3, stale: 2, unknown: 1 };
+
+  const state = {
+    mode: 'A',                 // 'A' (aggregated + filter) | 'B' (strict root drill-down)
+    inspect: false,            // false = calm at rest | true = hover/inspect cues
+    selectedProjectId: 'prj_regroup',
+    filteredRootId: null,      // Option A: optional filter | Option B: always set
+    activeTabId: 'tab_01',
+    pinnedClose: null,
+    groups: [
+      { id: 'grp_ara', name: 'ARA', collapsed: false },
+      { id: 'grp_pae', name: 'Pae', collapsed: false },
+      { id: 'grp_misc', name: 'misc', collapsed: true },
+    ],
+    projects: [
+      { id: 'prj_regroup', groupId: 'grp_ara', name: 'ReGroup', collapsed: false },
+      { id: 'prj_disclaimer', groupId: 'grp_ara', name: 'DissClaimer', collapsed: true },
+      { id: 'prj_lara', groupId: 'grp_pae', name: 'Lara-dev', collapsed: false },
+      { id: 'prj_notes', groupId: 'grp_misc', name: 'dotfiles', collapsed: true },
+    ],
+    roots: [
+      { id: 'wr_mac',  projectId: 'prj_regroup',    alias: 'mac',    path: '~/repos/ReGroup',     branch: 'feat/ui-spec', offline: false, endpointId: 'ep_local', sessionId: 'ses_rg_mac' },
+      { id: 'wr_gpu',  projectId: 'prj_regroup',    alias: 'gpu-01', path: '/srv/regroup',        branch: 'main',         offline: false, endpointId: 'ep_gpu01', sessionId: 'ses_rg_gpu' },
+      { id: 'wr_mini', projectId: 'prj_regroup',    alias: 'mini',   path: '~/work/ReGroup',      branch: 'spike/herdr',  offline: false, endpointId: 'ep_mini',  sessionId: 'ses_rg_mini' },
+      { id: 'wr_dc1',  projectId: 'prj_disclaimer', alias: 'mac',    path: '~/repos/DissClaimer', branch: 'main',         offline: false, endpointId: 'ep_local', sessionId: 'ses_dc_mac' },
+      { id: 'wr_dc2',  projectId: 'prj_disclaimer', alias: 'lab-04', path: '/data/disclaimer',    branch: 'exp/eval',     offline: false, endpointId: 'ep_lab04', sessionId: 'ses_dc_lab' },
+      { id: 'wr_lr1',  projectId: 'prj_lara',       alias: 'gpu-02', path: '/srv/lara-dev',       branch: 'dev',          offline: false, endpointId: 'ep_gpu02', sessionId: 'ses_lr_gpu' },
+      { id: 'wr_nt1',  projectId: 'prj_notes',      alias: 'mac',    path: '~/dotfiles',          branch: 'main',         offline: false, endpointId: 'ep_local', sessionId: 'ses_dt_mac' },
+    ],
+    tabs: [
+      {
+        id: 'tab_01', projectId: 'prj_regroup', rootId: 'wr_mac', title: 'ui-spec', activity: 'working', elapsed: '3m 12s', source: 'selfReported',
+        leftPane: {
+          proc: 'claude',
+          lines: [
+            '<span class="t-dim">~/repos/ReGroup</span> <span class="t-blue">(feat/ui-spec)</span>',
+            '<span class="t-hi">› Reconcile Orca 4-level hierarchy with Rex calm aesthetic</span>',
+            '',
+            '<span class="t-dim">  Read</span> plans/motivation-plan.md',
+            '<span class="t-dim">  Read</span> archive/rexfold/RETROSPECTIVE.md',
+            '<span class="t-green">  Write</span> docs/ui-spec.md <span class="t-dim">(Option A + restraint budget)</span>',
+            '<span class="t-green">  Write</span> docs/contracts.md <span class="t-dim">(stable IDs, close pinning)</span>',
+            '<span class="t-blue">  ●</span> Auditing Herdr 0.9.5 Apache-2.0 relicensing note… <span class="cursor"></span>',
+          ]
+        },
+        rightPane: {
+          proc: 'zsh · git',
+          lines: [
+            '<span class="t-dim">$</span> git status -s',
+            '<span class="t-amber">??</span> docs/ui-spec.md',
+            '<span class="t-amber">??</span> docs/contracts.md',
+            '<span class="t-amber">??</span> docs/licensing-inventory.md',
+            '<span class="t-amber">??</span> docs/sidebar-mockup.html',
+            '',
+            '<span class="t-dim">$</span> herdr --version',
+            'herdr 0.9.5',
+            '<span class="t-dim">$</span> <span class="cursor"></span>',
+          ]
+        }
+      },
+      {
+        id: 'tab_02', projectId: 'prj_regroup', rootId: 'wr_gpu', title: 'herdr-attach', activity: 'waiting', elapsed: '1m 04s', source: 'backendDerived',
+        leftPane: {
+          proc: 'herdr probe',
+          lines: [
+            '<span class="t-dim">gpu-01:/srv/regroup</span> <span class="t-blue">(main)</span>',
+            '<span class="t-dim">$</span> ./probe-attach.sh --isolated',
+            '<span class="t-green">✓</span> spawned disposable socket /tmp/herdr-probe-91f2.sock',
+            '<span class="t-green">✓</span> alternate screen restored without PID change (pid 48219)',
+            '<span class="t-amber">?</span> Waiting for approval: test dual-client takeover prompt? [y/N] <span class="cursor"></span>',
+          ]
+        },
+        rightPane: {
+          proc: 'htop / log',
+          lines: [
+            '<span class="t-dim">stream</span>  connected · rtt 18ms · rx 14.2 KB/s',
+            '<span class="t-dim">owner</span>   self (lease #41a8)',
+            '<span class="t-dim">status</span>  waiting (agent hook · 1m 04s)',
+            '<span class="t-dim">ctrl</span>    write enabled · resize synced 102×34',
+          ]
+        }
+      },
+      {
+        id: 'tab_03', projectId: 'prj_regroup', rootId: 'wr_mini', title: 'ghostty-spike', activity: 'completed', elapsed: '12m', source: 'selfReported',
+        leftPane: {
+          proc: 'xcodebuild',
+          lines: [
+            '<span class="t-dim">mini:~/work/ReGroup</span> <span class="t-blue">(spike/herdr)</span>',
+            '<span class="t-dim">$</span> swift test --filter SurfaceSmokeTests',
+            '<span class="t-green">Test Suite \'SurfaceSmokeTests\' passed.</span>',
+            '  Executed 6 tests, with 0 failures in 1.42s',
+            '<span class="t-dim">$</span> <span class="cursor"></span>',
+          ]
+        },
+        rightPane: {
+          proc: 'zsh',
+          lines: [
+            '<span class="t-dim">GhosttyKit</span>  pinned sha 9f3c2a1 (MIT)',
+            '<span class="t-dim">shell-int</span>   excluded GPL-3.0 scripts',
+            '<span class="t-dim">frame-time</span>  p95 1.8ms @ 120Hz ProMotion',
+          ]
+        }
+      },
+      {
+        id: 'tab_04', projectId: 'prj_disclaimer', rootId: 'wr_dc1', title: 'paper-draft', activity: 'unknown', elapsed: '—', source: 'manual',
+        leftPane: { proc: 'nvim', lines: ['<span class="t-dim">~/repos/DissClaimer/paper/main.tex</span>', '', '  \\section{Evaluation}', '  <span class="t-green">+</span> Table 2 updated with calibrated bounds.<span class="cursor"></span>'] },
+        rightPane: { proc: 'latexmk', lines: ['<span class="t-green">Output written on main.pdf (14 pages).</span>'] }
+      },
+      {
+        id: 'tab_05', projectId: 'prj_disclaimer', rootId: 'wr_dc2', title: 'eval-sweep', activity: 'blocked', elapsed: '4m 50s', source: 'selfReported',
+        leftPane: { proc: 'python3', lines: ['<span class="t-rose">PermissionError:</span> SSH agent locked on lab-04', '<span class="t-dim">Waiting for user unlock before continuing sweep.</span>'] },
+        rightPane: { proc: 'tail', lines: ['<span class="t-dim">Epoch 3/8 paused cleanly — checkpoint saved.</span>'] }
+      },
+      {
+        id: 'tab_06', projectId: 'prj_lara', rootId: 'wr_lr1', title: 'train-v4', activity: 'stale', elapsed: '14m idle', source: 'heuristic',
+        leftPane: { proc: 'python3', lines: ['<span class="t-dim">gpu-02:/srv/lara-dev</span>', '<span class="t-dim">No heartbeat received in 14m (marked stale, not completed).</span>'] },
+        rightPane: { proc: 'nvidia-smi', lines: ['<span class="t-dim">GPU 0: 12% util · 18.4 / 80 GiB</span>'] }
+      },
+    ],
+  };
+
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => el.classList.remove('show'), 2400);
+  }
+
+  function rootById(id) { return state.roots.find(r => r.id === id); }
+  function projectById(id) { return state.projects.find(p => p.id === id); }
+
+  function highestActivity(tabs) {
+    let best = 'unknown';
+    for (const t of tabs) {
+      if ((PRECEDENCE[t.activity] || 0) > (PRECEDENCE[best] || 0)) best = t.activity;
+    }
+    return best;
+  }
+
+  function visibleTabsForCurrentView() {
+    let list = state.tabs.filter(t => t.projectId === state.selectedProjectId);
+    if (state.filteredRootId) {
+      list = list.filter(t => t.rootId === state.filteredRootId);
+    }
+    return list;
+  }
+
+  function dotHtml(activity, offline, title) {
+    if (offline) return `<span class="dot offline" title="${title || 'Offline — read-only'}"></span>`;
+    return `<span class="dot ${activity}" title="${title || activity}"></span>`;
+  }
+
+  function renderSidebar() {
+    const container = document.getElementById('sidebarTree');
+    container.innerHTML = '';
+
+    for (const group of state.groups) {
+      const groupProjects = state.projects.filter(p => p.groupId === group.id);
+      const groupTabs = state.tabs.filter(t => groupProjects.some(p => p.id === t.projectId));
+      const groupBest = highestActivity(groupTabs);
+
+      const gBlock = document.createElement('div');
+      gBlock.className = 'group-block';
+
+      const gRow = document.createElement('div');
+      gRow.className = 'row group-row';
+      gRow.innerHTML = `
+        <span class="chevron ${group.collapsed ? 'collapsed' : ''}">▾</span>
+        <span class="row-label" style="flex:1">${group.name}</span>
+        <span class="row-trail">
+          ${group.collapsed && groupBest !== 'unknown' ? dotHtml(groupBest, false, `Rollup: ${groupBest}`) : ''}
+          ${group.collapsed && groupProjects.length ? `<span class="count">${groupProjects.length}</span>` : ''}
+          <button class="row-action" title="New Project">+</button>
+        </span>
+      `;
+      gRow.onclick = (e) => {
+        if (e.target.classList.contains('row-action')) { showToast(`New project in ${group.name}`); return; }
+        group.collapsed = !group.collapsed;
+        render();
+      };
+      gBlock.appendChild(gRow);
+
+      if (!group.collapsed) {
+        for (const proj of groupProjects) {
+          const pRoots = state.roots.filter(r => r.projectId === proj.id);
+          const pTabs = state.tabs.filter(t => t.projectId === proj.id);
+          const pBest = highestActivity(pTabs);
+          const anyOffline = pRoots.some(r => r.offline);
+          const isProjSelected = state.selectedProjectId === proj.id && !state.filteredRootId;
+
+          const pRow = document.createElement('div');
+          pRow.className = `row project-row ${isProjSelected ? 'selected' : ''}`;
+          pRow.innerHTML = `
+            <span class="chevron ${proj.collapsed ? 'collapsed' : ''}" data-chev="1">▾</span>
+            <span class="row-text">
+              <span class="row-label">${proj.name}</span>
+            </span>
+            <span class="row-trail">
+              ${proj.collapsed
+                ? `${pBest !== 'unknown' ? dotHtml(pBest, anyOffline && pBest === 'unknown', `Rollup: ${pBest}`) : (anyOffline ? dotHtml('unknown', true) : '')}
+                   ${pTabs.length ? `<span class="count">${pTabs.length}</span>` : ''}`
+                : `<button class="row-action" data-add="1" title="New Tab">+</button>`}
+            </span>
+          `;
+          pRow.onclick = (e) => {
+            if (e.target.dataset.chev) {
+              proj.collapsed = !proj.collapsed;
+              render();
+              return;
+            }
+            if (e.target.dataset.add) {
+              state.selectedProjectId = proj.id;
+              openNewTabFlow();
+              return;
+            }
+            state.selectedProjectId = proj.id;
+            if (state.mode === 'B') {
+              const firstRoot = pRoots[0];
+              state.filteredRootId = firstRoot ? firstRoot.id : null;
+            } else {
+              state.filteredRootId = null;
+            }
+            ensureValidActiveTab();
+            render();
+          };
+          gBlock.appendChild(pRow);
+
+          if (!proj.collapsed) {
+            for (const root of pRoots) {
+              const rTabs = state.tabs.filter(t => t.rootId === root.id);
+              const rBest = highestActivity(rTabs);
+              const isRootSelected = state.selectedProjectId === proj.id && state.filteredRootId === root.id;
+
+              const rRow = document.createElement('div');
+              rRow.className = `row root-row ${isRootSelected ? 'selected' : ''} ${root.offline ? 'offline' : ''} ${state.inspect ? 'inspect-mode' : ''}`;
+              rRow.title = `${root.alias} · ${root.path} (${root.branch})${root.offline ? ' · OFFLINE' : ''}`;
+              rRow.innerHTML = `
+                <span class="row-text">
+                  <span class="row-label">${root.alias}</span>
+                  <span class="row-meta">${root.path} · ${root.branch}</span>
+                </span>
+                <span class="row-trail">
+                  ${rBest !== 'unknown' || root.offline ? dotHtml(rBest, root.offline, root.offline ? 'Offline (last known: ' + rBest + ')' : `State: ${rBest}`) : ''}
+                  <button class="row-action" data-newroot="1" title="New tab on ${root.alias}">+</button>
+                </span>
+              `;
+              rRow.onclick = (e) => {
+                if (e.target.dataset.newroot) {
+                  showToast(`Opened terminal on ${root.alias} (${root.path})`);
+                  return;
+                }
+                state.selectedProjectId = proj.id;
+                if (state.mode === 'A' && state.filteredRootId === root.id) {
+                  state.filteredRootId = null; // toggle filter off
+                } else {
+                  state.filteredRootId = root.id;
+                }
+                ensureValidActiveTab();
+                render();
+              };
+              gBlock.appendChild(rRow);
+            }
+          }
+        }
+      }
+      container.appendChild(gBlock);
+    }
+  }
+
+  function ensureValidActiveTab() {
+    const visible = visibleTabsForCurrentView();
+    if (!visible.some(t => t.id === state.activeTabId)) {
+      state.activeTabId = visible[0]?.id || null;
+    }
+  }
+
+  function renderTabs() {
+    const tabList = document.getElementById('tabList');
+    const chip = document.getElementById('filterChip');
+    const chipText = document.getElementById('filterChipText');
+    const visible = visibleTabsForCurrentView();
+
+    if (state.filteredRootId) {
+      const root = rootById(state.filteredRootId);
+      chip.style.display = 'inline-flex';
+      chipText.textContent = `${state.mode === 'B' ? 'root' : 'filter'}: ${root ? root.alias : ''}`;
+      chip.querySelector('.x').style.display = state.mode === 'B' ? 'none' : 'inline';
+    } else {
+      chip.style.display = 'none';
+    }
+
+    tabList.innerHTML = '';
+    for (const tab of visible) {
+      const root = rootById(tab.rootId);
+      const isActive = tab.id === state.activeTabId;
+      const el = document.createElement('div');
+      el.className = `tab ${isActive ? 'active' : ''} ${root.offline ? 'offline' : ''}`;
+      el.title = `${root.alias} · ${root.path} — ${tab.title} (${root.offline ? 'offline · last known ' + tab.activity : tab.activity + ' · ' + tab.elapsed})`;
+      const showHostToken = !state.filteredRootId; // Option A unfiltered shows quiet host marker
+      el.innerHTML = `
+        ${dotHtml(tab.activity, root.offline, root.offline ? 'Offline' : tab.activity)}
+        ${showHostToken ? `<span class="tab-host">${root.alias}</span>` : ''}
+        <span class="tab-title">${tab.title}</span>
+        <button class="tab-close" title="Close (pinned confirmation)">×</button>
+      `;
+      el.onclick = (e) => {
+        if (e.target.classList.contains('tab-close')) {
+          openCloseModal(tab);
+          return;
+        }
+        state.activeTabId = tab.id;
+        render();
+      };
+      tabList.appendChild(el);
+    }
+  }
+
+  function renderPanes() {
+    const area = document.getElementById('panesArea');
+    const banner = document.getElementById('offlineBanner');
+    const bannerText = document.getElementById('offlineBannerText');
+    const tab = state.tabs.find(t => t.id === state.activeTabId);
+
+    if (!tab) {
+      banner.classList.remove('visible');
+      area.innerHTML = `<div style="margin:auto;color:var(--text-quaternary);font-size:12.5px;">No open tabs in this view</div>`;
+      return;
+    }
+
+    const root = rootById(tab.rootId);
+    if (root.offline) {
+      banner.classList.add('visible');
+      bannerText.textContent = `Disconnected from ${root.alias} (${root.path}) · Read-only · Last known: ${tab.activity}`;
+    } else {
+      banner.classList.remove('visible');
+    }
+
+    const roClass = root.offline ? 'read-only' : '';
+    const extraMeta = state.inspect
+      ? `<span>${tab.activity} · ${tab.elapsed} · ${tab.source}</span>`
+      : `<span>${root.alias}</span>`;
+
+    area.innerHTML = `
+      <div class="pane focused ${roClass}">
+        <div class="pane-header">
+          <div class="pane-header-left">
+            ${dotHtml(tab.activity, root.offline)}
+            <span>${tab.leftPane.proc}</span>
+            ${state.inspect ? `<span style="color:var(--text-quaternary)">${root.branch}</span>` : ''}
+          </div>
+          <div class="pane-header-right">${extraMeta}</div>
+        </div>
+        <div class="term">${tab.leftPane.lines.join('\n')}</div>
+      </div>
+      <div class="pane ${roClass}">
+        <div class="pane-header">
+          <div class="pane-header-left">
+            <span>${tab.rightPane.proc}</span>
+          </div>
+          <div class="pane-header-right">
+            <span>${root.path}</span>
+          </div>
+        </div>
+        <div class="term">${tab.rightPane.lines.join('\n')}</div>
+      </div>
+    `;
+  }
+
+  function syncStateButtons() {
+    const tab = state.tabs.find(t => t.id === state.activeTabId);
+    const root = tab ? rootById(tab.rootId) : null;
+    const current = root && root.offline ? 'offline' : (tab ? tab.activity : 'unknown');
+    document.querySelectorAll('#stateToggle button').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.state === current);
+    });
+  }
+
+  function openNewTabFlow() {
+    if (state.filteredRootId) {
+      const root = rootById(state.filteredRootId);
+      if (root.offline) { showToast(`Cannot create tab: ${root.alias} is offline`); return; }
+      showToast(`Created new tab directly on ${root.alias} (${root.path})`);
+      return;
+    }
+    const pRoots = state.roots.filter(r => r.projectId === state.selectedProjectId);
+    const list = document.getElementById('pickerList');
+    list.innerHTML = '';
+    pRoots.forEach((r, idx) => {
+      const item = document.createElement('div');
+      item.className = `picker-item ${idx === 0 ? 'active' : ''} ${r.offline ? 'disabled' : ''}`;
+      item.innerHTML = `
+        <div class="picker-item-left">
+          <span class="picker-alias">
+            ${dotHtml('unknown', r.offline)}
+            <strong>${r.alias}</strong>
+            <span style="font-size:11px;color:var(--text-tertiary)">${r.branch}</span>
+          </span>
+          <span class="picker-path">${r.path}${r.offline ? ' · offline' : ''}</span>
+        </div>
+        <span class="picker-key">${r.offline ? 'blocked' : idx === 0 ? '↵' : `⌘${idx + 1}`}</span>
+      `;
+      item.onclick = () => {
+        if (r.offline) { showToast(`${r.alias} is offline — writes disabled`); return; }
+        document.getElementById('pickerModal').classList.remove('open');
+        showToast(`Spawned new tab on ${r.alias} (${r.path})`);
+      };
+      list.appendChild(item);
+    });
+    document.getElementById('pickerModal').classList.add('open');
+  }
+
+  function openCloseModal(tab) {
+    if (!tab) return;
+    const root = rootById(tab.rootId);
+    state.pinnedClose = {
+      tabId: tab.id,
+      title: tab.title,
+      hostAlias: root.alias,
+      endpointId: root.endpointId,
+      sessionId: root.sessionId,
+      path: root.path,
+    };
+    document.getElementById('pinnedCard').innerHTML = `
+      <div><strong>${root.alias} · ${tab.title}</strong></div>
+      <div>endpoint: ${root.endpointId}</div>
+      <div>session:  ${root.sessionId}</div>
+      <div>tab_id:   ${tab.id}</div>
+      <div>path:     ${root.path}</div>
+    `;
+    document.getElementById('pinnedDriftNote').textContent = 'Active view matches pinned target.';
+    document.getElementById('closeModal').classList.add('open');
+  }
+
+  function render() {
+    document.getElementById('modeBadge').textContent =
+      state.mode === 'A' ? 'Option A · Aggregated' : 'Option B · Drill-Down';
+    renderSidebar();
+    renderTabs();
+    renderPanes();
+    syncStateButtons();
+  }
+
+  // Controls
+  document.getElementById('filterChip').onclick = () => {
+    if (state.mode === 'B') return;
+    state.filteredRootId = null;
+    ensureValidActiveTab();
+    render();
+  };
+
+  document.getElementById('newTabBtn').onclick = openNewTabFlow;
+  document.getElementById('closeBtn').onclick = () => {
+    const tab = state.tabs.find(t => t.id === state.activeTabId);
+    openCloseModal(tab);
+  };
+  document.getElementById('reconnectBtn').onclick = () => {
+    const tab = state.tabs.find(t => t.id === state.activeTabId);
+    if (!tab) return;
+    rootById(tab.rootId).offline = false;
+    showToast(`Reconciled ${rootById(tab.rootId).alias} snapshot — writes re-enabled`);
+    render();
+  };
+
+  document.getElementById('pickerModal').onclick = (e) => {
+    if (e.target.id === 'pickerModal') e.currentTarget.classList.remove('open');
+  };
+  document.getElementById('closeModal').onclick = (e) => {
+    if (e.target.id === 'closeModal') e.currentTarget.classList.remove('open');
+  };
+  document.getElementById('cancelCloseBtn').onclick = () => {
+    document.getElementById('closeModal').classList.remove('open');
+    showToast('Cancelled — nothing closed');
+  };
+  document.getElementById('simulateDriftBtn').onclick = () => {
+    const other = state.tabs.find(t => t.projectId === state.selectedProjectId && t.id !== state.pinnedClose?.tabId);
+    if (other) {
+      state.activeTabId = other.id;
+      render();
+      document.getElementById('pinnedDriftNote').innerHTML =
+        `<span style="color:var(--term-amber)">Background focus changed to "${other.title}". Confirming still closes ONLY pinned "${state.pinnedClose.title}" (${state.pinnedClose.tabId}).</span>`;
+    }
+  };
+  document.getElementById('confirmCloseBtn').onclick = () => {
+    const p = state.pinnedClose;
+    document.getElementById('closeModal').classList.remove('open');
+    const root = state.tabs.find(t => t.id === p.tabId) ? rootById(state.tabs.find(t => t.id === p.tabId).rootId) : null;
+    if (!root || root.offline) {
+      showToast(`Aborted: ${p.hostAlias} offline — nothing closed`);
+      return;
+    }
+    showToast(`Terminated pinned target ${p.hostAlias} · ${p.title} (${p.tabId})`);
+  };
+
+  document.querySelectorAll('#layoutToggle button').forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll('#layoutToggle button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.mode = btn.dataset.mode;
+      if (state.mode === 'B') {
+        const firstRoot = state.roots.find(r => r.projectId === state.selectedProjectId);
+        state.filteredRootId = firstRoot ? firstRoot.id : null;
+      } else {
+        state.filteredRootId = null;
+      }
+      ensureValidActiveTab();
+      render();
+    };
+  });
+
+  document.querySelectorAll('#densityToggle button').forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll('#densityToggle button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.inspect = btn.dataset.inspect === 'true';
+      render();
+    };
+  });
+
+  document.querySelectorAll('#stateToggle button').forEach(btn => {
+    btn.onclick = () => {
+      const tab = state.tabs.find(t => t.id === state.activeTabId);
+      if (!tab) return;
+      const root = rootById(tab.rootId);
+      const next = btn.dataset.state;
+      if (next === 'offline') {
+        root.offline = true;
+      } else {
+        root.offline = false;
+        tab.activity = next;
+      }
+      render();
+    };
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      document.getElementById('pickerModal').classList.remove('open');
+      document.getElementById('closeModal').classList.remove('open');
+      if (state.mode === 'A' && state.filteredRootId) {
+        state.filteredRootId = null;
+        ensureValidActiveTab();
+        render();
+      }
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

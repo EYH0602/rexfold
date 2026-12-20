@@ -2,13 +2,19 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-XCFRAMEWORK="${GHOSTTY_XCFRAMEWORK:-/tmp/ghostty-spike/prebuilt/GhosttyKit.xcframework}"
 OUT_DIR="${SCRIPT_DIR}/.build"
 APP_BUNDLE="${OUT_DIR}/ReGroup.app"
 
+# Default: pinned, checksum-verified copy from GhosttyKit.lock. Override with GHOSTTY_XCFRAMEWORK.
+if [[ -n "${GHOSTTY_XCFRAMEWORK:-}" ]]; then
+    XCFRAMEWORK="${GHOSTTY_XCFRAMEWORK}"
+else
+    "${SCRIPT_DIR}/scripts/fetch-ghosttykit.sh"
+    XCFRAMEWORK="${OUT_DIR}/vendor/GhosttyKit.xcframework"
+fi
+
 if [[ ! -d "${XCFRAMEWORK}" ]]; then
     echo "error: GhosttyKit.xcframework not found at ${XCFRAMEWORK}" >&2
-    echo "Set GHOSTTY_XCFRAMEWORK or build Ghostty v1.4.0 with Zig 0.17.x + Xcode MetalToolchain." >&2
     exit 1
 fi
 
@@ -80,6 +86,7 @@ xcrun swiftc \
     -parse-as-library \
     -O \
     -swift-version 6 \
+    -module-cache-path "${OUT_DIR}/ModuleCache" \
     -D "GHOSTTY_MODULE_${MODULE_NAME}" \
     -I "${MODULE_DIR}" \
     -Xcc -fmodule-map-file="${MODULE_DIR}/module.modulemap" \

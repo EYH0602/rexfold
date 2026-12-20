@@ -26,6 +26,8 @@ All tests used a disposable Herdr server under `/tmp/rgr-*` on the remote, with 
 
 ## Implications for `app/`
 
+*Implemented in `app/ReGroup/SSHForwarder.swift`; try it with `app/scripts/run-remote-sandbox.py`.*
+
 - **Per endpoint**, the app should own one long-lived `ssh -N -o ExitOnForwardFailure=yes -o StreamLocalBindUnlink=yes -L <local>/herdr.sock:<remote>/herdr.sock -L <local>/herdr-client.sock:<remote>/herdr-client.sock <host>`. It reuses the user's `~/.ssh/config` (ProxyCommand, keys) and keeps `BatchMode=yes` / `StrictHostKeyChecking=yes`.
 - `HerdrSocketClient` and the bridge then use the local forwarded socket, the same code path as local endpoints. The bridge's `--ssh` mode becomes a fallback only.
 - The remote socket path must be discovered once per connection, for example `ssh host 'echo ${XDG_CONFIG_HOME:-$HOME/.config}/herdr/sessions/<name>/herdr.sock'`. That one exec still pays the 10–17 s session cost, but only once per connect, not once per attach.

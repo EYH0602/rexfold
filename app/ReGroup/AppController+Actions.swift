@@ -109,7 +109,7 @@ extension ReGroupAppDelegate {
               let found = findPane(byKey: paneKey) else { return }
         Modals.showTakeOverConfirmation(in: window, hostAlias: found.tab.hostAlias, paneTitle: found.pane.title) { [weak self] in
             guard let self,
-                  let ep = self.workspaceConfig.endpoints.first(where: { $0.id == found.pane.ref.endpointID }) else { return }
+                  let ep = self.effectiveEndpoint(found.pane.ref.endpointID) else { return }
             self.bridgeStateByPane[paneKey] = .attached
             self.paneContainer?.respawnWithTakeover(pane: found.pane, endpoint: ep, bridgeBinaryPath: self.bridgeBinaryPath)
             self.reconcileAllProjects()

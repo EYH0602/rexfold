@@ -138,10 +138,15 @@ final class HerdrSocketClient: @unchecked Sendable {
         if endpoint.sshTarget != nil {
             return nil
         }
-        let session = endpoint.sessionName ?? "default"
         let xdg = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"]
             ?? "\(NSHomeDirectory())/.config"
-        let candidate = "\(xdg)/herdr/sessions/\(session)/herdr.sock"
+        // Herdr's default session lives at the config root; named sessions under sessions/<name>/.
+        let candidate: String
+        if let session = endpoint.sessionName, !session.isEmpty, session != "default" {
+            candidate = "\(xdg)/herdr/sessions/\(session)/herdr.sock"
+        } else {
+            candidate = "\(xdg)/herdr/herdr.sock"
+        }
         return FileManager.default.fileExists(atPath: candidate) ? candidate : nil
     }
 

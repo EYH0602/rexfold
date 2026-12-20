@@ -2,21 +2,7 @@ import Foundation
 
 // Unit tests for TabReconciler (pure snapshot -> project tab model).
 // Compiled together with Models.swift, SessionBackend.swift and TabReconciler.swift by app/test.sh.
-// Uses a minimal in-file harness because the app is built with plain swiftc (no .xctest runner).
-
-// MARK: - Harness
-
-nonisolated(unsafe) var failures: [String] = []
-nonisolated(unsafe) var checks = 0
-
-func expect(_ cond: @autoclosure () -> Bool, _ msg: String, line: UInt = #line) {
-    checks += 1
-    if !cond() { failures.append("line \(line): \(msg)") }
-}
-
-func expectEqual<T: Equatable>(_ a: T, _ b: T, _ msg: String = "", line: UInt = #line) {
-    expect(a == b, "\(msg) expected \(b), got \(a)", line: line)
-}
+// Harness and runner live in TestRunner.swift.
 
 // MARK: - Fixtures
 
@@ -318,48 +304,31 @@ func testLayoutFallbacksToHorizontalChain() {
                 expected, "unknown pane ID in layout")
 }
 
-// MARK: - Runner
+// MARK: - Registry
 
-@main
-enum TabReconcilerTestRunner {
-    static func main() {
-        let tests: [(String, () -> Void)] = [
-            ("aggregatesTabsAcrossMachinesPerProject", testAggregatesTabsAcrossMachinesPerProject),
-            ("skipsTabsWithoutPanes", testSkipsTabsWithoutPanes),
-            ("skipsWorkRootWithUnknownEndpoint", testSkipsWorkRootWithUnknownEndpoint),
-            ("tabOrderWinsThenUnorderedKeepDiscoveryOrder", testTabOrderWinsThenUnorderedKeepDiscoveryOrder),
-            ("unorderedTabsKeepHerdrNumberOrder", testUnorderedTabsKeepHerdrNumberOrder),
-            ("unorderedTabsFollowWorkRootConfigOrder", testUnorderedTabsFollowWorkRootConfigOrder),
-            ("numericDefaultLabelsDoNotReorder", testNumericDefaultLabelsDoNotReorder),
-            ("createdTabIsSelectedByBackendID", testCreatedTabIsSelectedByBackendID),
-            ("createdTabMatchIsScopedToWorkRootEndpoint", testCreatedTabMatchIsScopedToWorkRootEndpoint),
-            ("createdTabFallsBackToLastTabInWorkRoot", testCreatedTabFallsBackToLastTabInWorkRoot),
-            ("createdTabIDParsing", testCreatedTabIDParsing),
-            ("emptyLabelFallsBackToFirstPaneTitle", testEmptyLabelFallsBackToFirstPaneTitle),
-            ("missingSnapshotKeepsPreviousTabsReadOnly", testMissingSnapshotKeepsPreviousTabsReadOnly),
-            ("missingSnapshotWithoutHistoryYieldsNoTabs", testMissingSnapshotWithoutHistoryYieldsNoTabs),
-            ("staleSnapshotOnOfflineEndpointIsReadOnly", testStaleSnapshotOnOfflineEndpointIsReadOnly),
-            ("activeTabRepair", testActiveTabRepair),
-            ("activeTabClearedWhenProjectHasNoTabs", testActiveTabClearedWhenProjectHasNoTabs),
-            ("activityAndSeenStateMapping", testActivityAndSeenStateMapping),
-            ("layoutSinglePaneIsLeaf", testLayoutSinglePaneIsLeaf),
-            ("layoutSideBySideSortsByX", testLayoutSideBySideSortsByX),
-            ("layoutStackedSameXIsVertical", testLayoutStackedSameXIsVertical),
-            ("layoutFallbacksToHorizontalChain", testLayoutFallbacksToHorizontalChain),
-        ]
-        var failedTests = 0
-        for (name, fn) in tests {
-            let before = failures.count
-            fn()
-            if failures.count == before {
-                print("PASS  \(name)")
-            } else {
-                failedTests += 1
-                print("FAIL  \(name)")
-                for f in failures[before...] { print("      \(f)") }
-            }
-        }
-        print("\(tests.count - failedTests)/\(tests.count) tests passed (\(checks) checks)")
-        exit(failedTests == 0 ? 0 : 1)
-    }
+func tabReconcilerTests() -> [(String, () -> Void)] {
+    [
+        ("aggregatesTabsAcrossMachinesPerProject", testAggregatesTabsAcrossMachinesPerProject),
+        ("skipsTabsWithoutPanes", testSkipsTabsWithoutPanes),
+        ("skipsWorkRootWithUnknownEndpoint", testSkipsWorkRootWithUnknownEndpoint),
+        ("tabOrderWinsThenUnorderedKeepDiscoveryOrder", testTabOrderWinsThenUnorderedKeepDiscoveryOrder),
+        ("unorderedTabsKeepHerdrNumberOrder", testUnorderedTabsKeepHerdrNumberOrder),
+        ("unorderedTabsFollowWorkRootConfigOrder", testUnorderedTabsFollowWorkRootConfigOrder),
+        ("numericDefaultLabelsDoNotReorder", testNumericDefaultLabelsDoNotReorder),
+        ("createdTabIsSelectedByBackendID", testCreatedTabIsSelectedByBackendID),
+        ("createdTabMatchIsScopedToWorkRootEndpoint", testCreatedTabMatchIsScopedToWorkRootEndpoint),
+        ("createdTabFallsBackToLastTabInWorkRoot", testCreatedTabFallsBackToLastTabInWorkRoot),
+        ("createdTabIDParsing", testCreatedTabIDParsing),
+        ("emptyLabelFallsBackToFirstPaneTitle", testEmptyLabelFallsBackToFirstPaneTitle),
+        ("missingSnapshotKeepsPreviousTabsReadOnly", testMissingSnapshotKeepsPreviousTabsReadOnly),
+        ("missingSnapshotWithoutHistoryYieldsNoTabs", testMissingSnapshotWithoutHistoryYieldsNoTabs),
+        ("staleSnapshotOnOfflineEndpointIsReadOnly", testStaleSnapshotOnOfflineEndpointIsReadOnly),
+        ("activeTabRepair", testActiveTabRepair),
+        ("activeTabClearedWhenProjectHasNoTabs", testActiveTabClearedWhenProjectHasNoTabs),
+        ("activityAndSeenStateMapping", testActivityAndSeenStateMapping),
+        ("layoutSinglePaneIsLeaf", testLayoutSinglePaneIsLeaf),
+        ("layoutSideBySideSortsByX", testLayoutSideBySideSortsByX),
+        ("layoutStackedSameXIsVertical", testLayoutStackedSameXIsVertical),
+        ("layoutFallbacksToHorizontalChain", testLayoutFallbacksToHorizontalChain),
+    ]
 }

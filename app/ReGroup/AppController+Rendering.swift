@@ -56,7 +56,7 @@ extension ReGroupAppDelegate {
         }
 
         guard let activeKey, let activeTab = visibleTabs.first(where: { $0.id == activeKey }),
-              let ep = workspaceConfig.endpoints.first(where: { $0.id == activeTab.ref.endpointID }) else {
+              let ep = effectiveEndpoint(activeTab.ref.endpointID) else {
             if let filterAlias {
                 paneContainer.showEmptyState(
                     title: "No open tabs in \(filterAlias)",

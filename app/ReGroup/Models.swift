@@ -148,6 +148,8 @@ struct EndpointConfig: Identifiable, Codable, Sendable {
     var sessionName: String?
     var herdrBin: String?
     var simulatedOffline: Bool? // optional demo/sandbox toggle
+    /// Remote Herdr socket for sshTarget endpoints; nil = discover via `herdr session list --json`.
+    var remoteSocketPath: String? = nil
 }
 
 struct Group: Identifiable, Codable, Sendable {

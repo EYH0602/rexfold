@@ -31,6 +31,9 @@ Gate 0 and Gate 1 are complete; Phase 2 vertical slice (`Swift/AppKit + GhosttyK
 ./app/bridge/build.sh       # builds regroup-herdr-bridge
 ./app/test.sh               # TabReconciler unit tests (Foundation only)
 ./app/scripts/run-sandbox.sh  # launches ReGroup against a disposable /tmp Herdr sandbox
+python3 -I app/scripts/run-remote-sandbox.py --host HOST --remote-herdr /abs/path/herdr  # same, on a real SSH host
 ```
 
 Set `GHOSTTY_XCFRAMEWORK=/path/to/GhosttyKit.xcframework` to build against a different copy (for example a source build of Ghostty).
+
+Remote endpoints (`sshTarget` in `workspace.json`) connect through one `ssh -L` forward per host, using your `~/.ssh/config` with `BatchMode=yes`. ReGroup finds the remote socket with `herdr session list --json`; set `sessionName` to pick a named session, or `remoteSocketPath` to skip discovery.

@@ -13,7 +13,8 @@ xcrun swiftc \
     "${SCRIPT_DIR}/ReGroup/Models.swift" \
     "${SCRIPT_DIR}/ReGroup/SessionBackend.swift" \
     "${SCRIPT_DIR}/ReGroup/TabReconciler.swift" \
-    "${SCRIPT_DIR}/Tests/TabReconcilerTests.swift" \
-    -o "${OUT_DIR}/TabReconcilerTests"
+    "${SCRIPT_DIR}/ReGroup/SSHForwarder.swift" \
+    "${SCRIPT_DIR}"/Tests/*.swift \
+    -o "${OUT_DIR}/ReGroupTests"
 
-"${OUT_DIR}/TabReconcilerTests"
+"${OUT_DIR}/ReGroupTests"

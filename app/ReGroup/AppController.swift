@@ -40,6 +40,7 @@ final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     var configStore: ConfigStore!
     var workspaceConfig: WorkspaceConfig!
     var clientsByEndpoint: [EndpointID: HerdrSocketClient] = [:]
+    var forwardersByEndpoint: [EndpointID: SSHForwarder] = [:]
     var connectivityByEndpoint: [EndpointID: ConnectivityState] = [:]
     var snapshotsByEndpoint: [EndpointID: BackendSnapshot] = [:]
     var tabsByProject: [ProjectID: [TabRecord]] = [:]
@@ -53,8 +54,16 @@ final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     var bridgeBinaryPath: String = ""
 
     var statusToastTimer: Timer?
+    var sigtermSource: DispatchSourceSignal?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Treat SIGTERM like ⌘Q so applicationWillTerminate stops ssh forwards and bridges.
+        signal(SIGTERM, SIG_IGN)
+        let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        term.setEventHandler { NSApp.terminate(nil) }
+        term.resume()
+        sigtermSource = term
+
         let args = parseLaunchArgs()
         let configURL = args.configPath.map { URL(fileURLWithPath: $0) } ?? ConfigStore.defaultConfigURL()
         self.configStore = ConfigStore(fileURL: configURL)
@@ -228,5 +237,6 @@ final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     func applicationWillTerminate(_ notification: Notification) {
         for (_, c) in clientsByEndpoint { c.stopEventStream() }
         paneContainer?.tearDownAllSurfaces()
+        for (_, f) in forwardersByEndpoint { f.stop() }
     }
 }

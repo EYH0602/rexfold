@@ -1,6 +1,6 @@
 import AppKit
 
-// Hit-testing tests for the tab bar in the app's window style. The window is never shown.
+// Click and drag tests for the tab bar in the app's window style. The window is never shown.
 
 @MainActor
 private final class TabBarFixture {
@@ -8,6 +8,7 @@ private final class TabBarFixture {
     private(set) var bar: TabBarView!
     private(set) var selected: [String] = []
     private(set) var closed: [String] = []
+    private(set) var moves: [String] = []
 
     init(titles: [String], activeIndex: Int, filterAlias: String?) {
         // Same style as ReGroupAppDelegate.buildWindow: the tab bar sits under the transparent titlebar.
@@ -24,6 +25,7 @@ private final class TabBarFixture {
         bar = TabBarView(callbacks: .init(
             onSelectTab: { [weak self] key in self?.selected.append(key) },
             onCloseTabRequested: { [weak self] key in self?.closed.append(key) },
+            onMoveTab: { [weak self] key, target in self?.moves.append("\(key) before \(target ?? "end")") },
             onNewTab: {},
             onClearFilter: {}
         ))
@@ -37,6 +39,10 @@ private final class TabBarFixture {
         ])
         window.contentView = root
 
+        reload(titles, activeIndex: activeIndex, filterAlias: filterAlias)
+    }
+
+    func reload(_ titles: [String], activeIndex: Int = 0, filterAlias: String? = nil) {
         let tabs = titles.map(Self.tab)
         bar.reload(
             tabs: tabs,
@@ -75,13 +81,46 @@ private final class TabBarFixture {
         return window.contentView?.superview?.hitTest(inWindow)
     }
 
-    /// Hit-tests like a click, then sends mouse-down to the view found.
-    func mouseDown(at point: NSPoint, in view: NSView) {
-        guard let event = NSEvent.mouseEvent(
-            with: .leftMouseDown, location: view.convert(point, to: nil), modifierFlags: [], timestamp: 0,
-            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
-        ) else { return }
-        hitView(at: point, in: view)?.mouseDown(with: event)
+    /// Hit-tests like a click and presses the view found. The drags and the release are queued first,
+    /// because a tab pulls them from the event queue while it handles mouse-down.
+    /// `whileHeld` runs with the button still down, after the drags.
+    func press(at point: NSPoint, in view: NSView, dragBy steps: [CGFloat] = [], whileHeld: (() -> Void)? = nil) {
+        let start = view.convert(point, to: nil)
+        func event(_ type: NSEvent.EventType, _ dx: CGFloat) -> NSEvent {
+            NSEvent.mouseEvent(
+                with: type, location: NSPoint(x: start.x + dx, y: start.y), modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            )!
+        }
+        for dx in steps { NSApplication.shared.postEvent(event(.leftMouseDragged, dx), atStart: false) }
+        let release = event(.leftMouseUp, steps.last ?? 0)
+        if let whileHeld {
+            let end = NSPoint(x: start.x + (steps.last ?? 0), y: start.y)
+            let deadline = Date().addingTimeInterval(2)
+            func runOnceDragged() {
+                guard bar.press?.location == end || Date() > deadline else {
+                    DispatchQueue.main.async { runOnceDragged() }
+                    return
+                }
+                whileHeld()
+                NSApplication.shared.postEvent(release, atStart: false)
+            }
+            DispatchQueue.main.async { runOnceDragged() }
+        } else {
+            NSApplication.shared.postEvent(release, atStart: false)
+        }
+        hitView(at: point, in: view)?.mouseDown(with: event(.leftMouseDown, 0))
+    }
+
+    /// Drags the middle of `title` to the given fraction of `target`'s width.
+    func drag(_ title: String, to target: String, at fraction: CGFloat, whileHeld: (() -> Void)? = nil) {
+        guard let from = pill(title), let to = pill(target) else {
+            expect(false, "tab view not found")
+            return
+        }
+        let dx = to.frame.minX + to.frame.width * fraction - from.frame.midX
+        press(at: NSPoint(x: from.bounds.midX, y: from.bounds.midY), in: from,
+              dragBy: [dx / 2, dx], whileHeld: whileHeld)
     }
 }
 
@@ -104,7 +143,7 @@ private func testClickSelectsTab() {
                     NSPoint(x: b.midX, y: b.minY + 2),      // edges
                     NSPoint(x: b.midX, y: b.maxY - 2),
                 ]
-                for point in points { fixture.mouseDown(at: point, in: pill) }
+                for point in points { fixture.press(at: point, in: pill) }
                 expectEqual(fixture.selected, points.map { _ in TabBarFixture.tab(title).id }, context)
             }
         }
@@ -128,9 +167,53 @@ private func testCloseButtonReceivesClick() {
     expectEqual(fixture.selected, [], "× must not select the tab")
 }
 
+@MainActor
+private func testDragReportsDropPosition() {
+    func key(_ title: String) -> String { TabBarFixture.tab(title).id }
+    let fixture = TabBarFixture(titles: ["1", "2", "3"], activeIndex: 0, filterAlias: nil)
+    fixture.drag("3", to: "1", at: 0.2)
+    fixture.drag("1", to: "3", at: 0.2)
+    fixture.drag("1", to: "3", at: 0.8)
+    expectEqual(fixture.moves, ["\(key("3")) before \(key("1"))", "\(key("1")) before \(key("3"))",
+                                "\(key("1")) before end"], "drops")
+    fixture.drag("2", to: "1", at: 0.8)
+    fixture.drag("2", to: "3", at: 0.2)
+    expectEqual(fixture.moves.count, 3, "dropping next to its own place reports nothing")
+    expectEqual(fixture.selected, [], "a drag does not select")
+}
+
+@MainActor
+private func testSmallMovementIsAClick() {
+    let fixture = TabBarFixture(titles: ["1", "2"], activeIndex: 0, filterAlias: nil)
+    guard let pill = fixture.pill("2") else { return expect(false, "tab view not found") }
+    fixture.press(at: NSPoint(x: pill.bounds.midX, y: pill.bounds.midY), in: pill, dragBy: [3])
+    expectEqual(fixture.selected, [TabBarFixture.tab("2").id], "3 pt is below the threshold")
+}
+
+@MainActor
+private func testReloadDuringDrag() {
+    let fixture = TabBarFixture(titles: ["1", "2", "3"], activeIndex: 0, filterAlias: nil)
+    let bar = fixture.bar!
+    fixture.drag("3", to: "1", at: 0.2) {
+        fixture.reload(["1", "2", "3", "4"])
+        expect(!bar.dropIndicator.isHidden, "cue survives a reload")
+    }
+    expectEqual(fixture.moves.count, 1, "drag survives a reload")
+    fixture.drag("3", to: "1", at: 0.2) {
+        fixture.reload(["1", "2"])
+        expect(bar.dropIndicator.isHidden, "cue goes away with the tab")
+    }
+    expectEqual(fixture.moves.count, 1, "a closed tab is not moved")
+    expectEqual(fixture.selected, [], "nor selected")
+    expect(bar.press == nil && bar.dropIndicator.isHidden, "no drag state left behind")
+}
+
 func tabBarViewTests() -> [(String, () -> Void)] {
     [
         ("clickSelectsTab", { MainActor.assumeIsolated { testClickSelectsTab() } }),
         ("closeButtonReceivesClick", { MainActor.assumeIsolated { testCloseButtonReceivesClick() } }),
+        ("dragReportsDropPosition", { MainActor.assumeIsolated { testDragReportsDropPosition() } }),
+        ("smallMovementIsAClick", { MainActor.assumeIsolated { testSmallMovementIsAClick() } }),
+        ("reloadDuringDrag", { MainActor.assumeIsolated { testReloadDuringDrag() } }),
     ]
 }

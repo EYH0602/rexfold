@@ -7,13 +7,19 @@ final class TabBarView: NSView {
     struct Callbacks {
         var onSelectTab: (String) -> Void
         var onCloseTabRequested: (String) -> Void
+        /// Tab key dropped in front of another visible tab key, or at the end when nil.
+        var onMoveTab: (String, String?) -> Void
         var onNewTab: () -> Void
         var onClearFilter: () -> Void
     }
 
-    private let callbacks: Callbacks
+    let callbacks: Callbacks
     private let scrollView = NSScrollView()
-    private let tabsStack = NSStackView()
+    let tabsStack = NSStackView()
+    let clipDoc = NSView()
+    let dropIndicator = NSView()
+    /// The tab under a held mouse button; see TabBarView+Drag.swift.
+    var press: TabPress?
     private let filterChip = NSView()
     private let filterLabel = NSTextField(labelWithString: "")
     private let addButton = NSButton(title: "+", target: nil, action: nil)
@@ -51,9 +57,9 @@ final class TabBarView: NSView {
         tabsStack.alignment = .centerY
         tabsStack.translatesAutoresizingMaskIntoConstraints = false
 
-        let clipDoc = NSView()
         clipDoc.translatesAutoresizingMaskIntoConstraints = false
         clipDoc.addSubview(tabsStack)
+        setupDropIndicator()
 
         scrollView.documentView = clipDoc
         scrollView.hasHorizontalScroller = false
@@ -154,11 +160,12 @@ final class TabBarView: NSView {
                 isActive: tab.id == activeTabKey,
                 showHostMarker: showHostMarker,
                 connectivity: conn,
-                onSelect: { [weak self] in self?.callbacks.onSelectTab(tab.id) },
+                onPress: { [weak self] event in self?.trackPress(on: tab.id, from: event) },
                 onClose: { [weak self] in self?.callbacks.onCloseTabRequested(tab.id) }
             )
             tabsStack.addArrangedSubview(pill)
         }
+        refreshDrag()
     }
 
     @objc private func newTabTapped() {
@@ -173,10 +180,15 @@ final class TabBarView: NSView {
 /// An `NSControl` because, under the titlebar, AppKit keeps plain views in the window-drag area
 /// even when `mouseDownCanMoveWindow` is false.
 @MainActor
-private final class TabPillView: NSControl {
+final class TabPillView: NSControl {
+    let tabKey: String
+    var isDragged = false {
+        didSet { alphaValue = (isOffline ? 0.58 : 1.0) * (isDragged ? 0.45 : 1.0) }
+    }
+
     private let isActive: Bool
     private let isOffline: Bool
-    private let onSelect: () -> Void
+    private let onPress: (NSEvent) -> Void
     private let onClose: () -> Void
     private let closeBtn = NSButton(title: "×", target: nil, action: nil)
 
@@ -185,12 +197,13 @@ private final class TabPillView: NSControl {
         isActive: Bool,
         showHostMarker: Bool,
         connectivity: ConnectivityState,
-        onSelect: @escaping () -> Void,
+        onPress: @escaping (NSEvent) -> Void,
         onClose: @escaping () -> Void
     ) {
+        self.tabKey = tab.id
         self.isActive = isActive
         self.isOffline = connectivity != .online
-        self.onSelect = onSelect
+        self.onPress = onPress
         self.onClose = onClose
         super.init(frame: .zero)
 
@@ -278,8 +291,14 @@ private final class TabPillView: NSControl {
         closeBtn.isHidden = true
     }
 
+    /// Presses anywhere on the pill except the close button belong to the pill, not to its labels.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        return hit is NSButton ? hit : self
+    }
+
     override func mouseDown(with event: NSEvent) {
-        onSelect()
+        onPress(event)
     }
 
     @objc private func closeTapped() {

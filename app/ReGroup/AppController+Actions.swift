@@ -74,6 +74,26 @@ extension ReGroupAppDelegate {
         }
     }
 
+    /// Applies a tab-bar drop: saves the project's new tab order. The active tab stays the same.
+    func moveTab(_ tabKey: String, before targetKey: String?) {
+        guard let projectID = selectedProjectID,
+              let idx = workspaceConfig.projects.firstIndex(where: { $0.id == projectID }) else { return }
+        let all = tabsByProject[projectID] ?? []
+        let visible = filteredWorkRootID.map { fid in all.filter { $0.workRootID == fid } } ?? all
+        guard let order = TabReconciler.tabOrder(
+            moving: tabKey,
+            before: targetKey,
+            visibleTabs: visible,
+            allTabs: all,
+            storedOrder: workspaceConfig.projects[idx].tabOrder,
+            snapshotsByEndpoint: snapshotsByEndpoint
+        ) else { return }
+        workspaceConfig.projects[idx].tabOrder = order
+        persistConfig()
+        reconcileAllProjects()
+        renderUI()
+    }
+
     func handlePaneFocused(_ paneKey: String) {
         guard let projectID = selectedProjectID,
               let tabs = tabsByProject[projectID],

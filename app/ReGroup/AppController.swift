@@ -15,6 +15,14 @@ import GhosttyKit
 @MainActor
 enum ReGroupMain {
     static func main() {
+        let args: LaunchArgs
+        do throws(LaunchArgs.UsageError) {
+            args = try LaunchArgs.parse(CommandLine.arguments)
+        } catch {
+            FileHandle.standardError.write(Data("error: \(error.localizedDescription)\n".utf8))
+            exit(EX_USAGE)
+        }
+
         let initCode = ghostty_init(UInt(CommandLine.argc), CommandLine.unsafeArgv)
         guard initCode == GHOSTTY_SUCCESS else {
             NSLog("[ReGroup] ghostty_init failed with code %d", initCode)
@@ -23,7 +31,7 @@ enum ReGroupMain {
 
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
-        let delegate = ReGroupAppDelegate()
+        let delegate = ReGroupAppDelegate(args: args)
         app.delegate = delegate
         app.run()
     }
@@ -31,16 +39,22 @@ enum ReGroupMain {
 
 @MainActor
 final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private let args: LaunchArgs
     var ghosttyHost: GhosttyHost?
     var window: NSWindow?
     var sidebarView: SidebarView?
     var tabBarView: TabBarView?
     var paneContainer: PaneContainerView?
+    var configNoticeView: ConfigNoticeView?
 
     var configStore: ConfigStore!
     var workspaceConfig: WorkspaceConfig!
     /// Why workspace.json could not be loaded; `workspaceConfig` is then empty.
     var configProblem: ConfigProblem?
+    /// Set while UI changes are not being saved.
+    var configNotice: ConfigNotice? {
+        didSet { configNoticeView?.update(configNotice) }
+    }
     var clientsByEndpoint: [EndpointID: HerdrSocketClient] = [:]
     var forwardersByEndpoint: [EndpointID: SSHForwarder] = [:]
     var connectivityByEndpoint: [EndpointID: ConnectivityState] = [:] {
@@ -66,6 +80,10 @@ final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     var statusToastTimer: Timer?
     var sigtermSource: DispatchSourceSignal?
 
+    init(args: LaunchArgs) {
+        self.args = args
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Treat SIGTERM like ⌘Q so applicationWillTerminate stops ssh forwards and bridges.
         signal(SIGTERM, SIG_IGN)
@@ -74,9 +92,7 @@ final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         term.resume()
         sigtermSource = term
 
-        let args = parseLaunchArgs()
-        let configURL = args.configPath.map { URL(fileURLWithPath: $0) } ?? ConfigStore.defaultConfigURL()
-        self.configStore = ConfigStore(fileURL: configURL)
+        self.configStore = args.makeConfigStore()
         loadConfig()
         self.bridgeBinaryPath = args.bridgePath ?? Self.resolveDefaultBridgePath()
 
@@ -92,51 +108,6 @@ final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         setupClients()
         refreshAllEndpoints()
         renderUI()
-    }
-
-    /// Loads workspace.json into the app state. If it cannot be used, the state stays empty: nothing to
-    /// connect to, and no menu action has a target.
-    func loadConfig() {
-        configProblem = nil
-        switch configStore.load() {
-        case .missing:
-            workspaceConfig = ConfigStore.defaultSampleConfig()
-        case .loaded(let config):
-            workspaceConfig = config
-        case .failed(let problem):
-            NSLog("[ReGroup] Could not load %@: %@", configStore.fileURL.path, problem.localizedDescription)
-            configProblem = problem
-            workspaceConfig = .empty
-        }
-        selectedProjectID = workspaceConfig.selectedProjectID ?? workspaceConfig.projects.first?.id
-        for p in workspaceConfig.projects {
-            guard let key = p.lastActiveTabKey else { continue }
-            activeTabKeyByProject[p.id] = key
-            pendingRestoreTabKeyByProject[p.id] = key
-        }
-    }
-
-    private struct LaunchArgs {
-        var configPath: String?
-        var bridgePath: String?
-    }
-
-    private func parseLaunchArgs() -> LaunchArgs {
-        var result = LaunchArgs()
-        let argv = CommandLine.arguments
-        var i = 1
-        while i < argv.count {
-            switch argv[i] {
-            case "--config":
-                if i + 1 < argv.count { result.configPath = argv[i + 1]; i += 1 }
-            case "--bridge":
-                if i + 1 < argv.count { result.bridgePath = argv[i + 1]; i += 1 }
-            default:
-                break
-            }
-            i += 1
-        }
-        return result
     }
 
     private static func resolveDefaultBridgePath() -> String {
@@ -203,20 +174,28 @@ final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             onTakeOverPane: { [weak self] key in self?.requestTakeOver(key) },
             onBridgeExited: { [weak self] key, code, reason in self?.handleBridgeExit(paneKey: key, exitCode: code, reason: reason) },
             onRetryConnections: { [weak self] in self?.retryConnections() },
-            onShowConfigInFinder: { [weak self] in
-                guard let url = self?.configStore.fileURL else { return }
-                NSWorkspace.shared.activateFileViewerSelecting([url])
-            },
+            onShowConfigInFinder: { [weak self] in self?.showConfigInFinder() },
             onNewTabAction: { [weak self] in self?.handleNewTabShortcut() },
             onClearFilterAction: { [weak self] in self?.clearWorkRootFilter() }
         ))
         panes.translatesAutoresizingMaskIntoConstraints = false
+
+        let notice = ConfigNoticeView(
+            onAction: { [weak self] action in
+                switch action {
+                case .reload: self?.retryConnections()
+                case .saveAgain: self?.persistConfig()
+                }
+            },
+            onShowFile: { [weak self] in self?.showConfigInFinder() }
+        )
 
         let rightCol = NSView()
         rightCol.wantsLayer = true
         rightCol.layer?.backgroundColor = Theme.bgCanvas.cgColor
         rightCol.translatesAutoresizingMaskIntoConstraints = false
         rightCol.addSubview(tabBar)
+        rightCol.addSubview(notice)
         rightCol.addSubview(panes)
 
         let root = NSView(frame: win.contentRect(forFrameRect: win.frame))
@@ -240,7 +219,11 @@ final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             tabBar.leadingAnchor.constraint(equalTo: rightCol.leadingAnchor),
             tabBar.trailingAnchor.constraint(equalTo: rightCol.trailingAnchor),
 
-            panes.topAnchor.constraint(equalTo: tabBar.bottomAnchor),
+            notice.topAnchor.constraint(equalTo: tabBar.bottomAnchor),
+            notice.leadingAnchor.constraint(equalTo: rightCol.leadingAnchor),
+            notice.trailingAnchor.constraint(equalTo: rightCol.trailingAnchor),
+
+            panes.topAnchor.constraint(equalTo: notice.bottomAnchor),
             panes.leadingAnchor.constraint(equalTo: rightCol.leadingAnchor),
             panes.trailingAnchor.constraint(equalTo: rightCol.trailingAnchor),
             panes.bottomAnchor.constraint(equalTo: rightCol.bottomAnchor),
@@ -255,6 +238,11 @@ final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         self.sidebarView = sidebar
         self.tabBarView = tabBar
         self.paneContainer = panes
+        self.configNoticeView = notice
+    }
+
+    private func showConfigInFinder() {
+        NSWorkspace.shared.activateFileViewerSelecting([configStore.fileURL])
     }
 
     // MARK: - App Lifecycle (Detach Only on Quit!)

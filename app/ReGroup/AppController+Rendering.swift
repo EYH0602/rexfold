@@ -1,6 +1,6 @@
 import AppKit
 
-// Renders sidebar, tab bar, and panes from current state; persists config.
+// Renders sidebar, tab bar, and panes from current state.
 
 extension ReGroupAppDelegate {
     // MARK: - Rendering
@@ -83,16 +83,5 @@ extension ReGroupAppDelegate {
             status: statuses[ep.id],
             bridgeBinaryPath: bridgeBinaryPath
         )
-    }
-
-    // MARK: - Persistence
-
-    func persistConfig() {
-        workspaceConfig.selectedProjectID = selectedProjectID
-        do {
-            try configStore.save(workspaceConfig)
-        } catch {
-            NSLog("[ReGroup] Config not saved: %@", error.localizedDescription)
-        }
     }
 }

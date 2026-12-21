@@ -209,7 +209,7 @@ extension ReGroupAppDelegate {
                 }
                 let snap = try client.fetchSnapshot()
                 DispatchQueue.main.async {
-                    guard let self else { return }
+                    guard let self, self.isCurrent(client, for: epID) else { return }
                     self.snapshotsByEndpoint[epID] = snap
                     self.reconcileAllProjects()
                     if let key = TabReconciler.keyForCreatedTab(
@@ -247,9 +247,10 @@ extension ReGroupAppDelegate {
                 _ = try client.splitPane(targetPaneID: targetPaneID, axis: axis, cwd: cwd)
                 let snap = try client.fetchSnapshot()
                 DispatchQueue.main.async {
-                    self?.snapshotsByEndpoint[epID] = snap
-                    self?.reconcileAllProjects()
-                    self?.renderUI()
+                    guard let self, self.isCurrent(client, for: epID) else { return }
+                    self.snapshotsByEndpoint[epID] = snap
+                    self.reconcileAllProjects()
+                    self.renderUI()
                 }
             } catch {
                 NSLog("[ReGroup] pane.split failed: %@", error.localizedDescription)

@@ -39,6 +39,8 @@ final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
 
     var configStore: ConfigStore!
     var workspaceConfig: WorkspaceConfig!
+    /// Why workspace.json could not be loaded; `workspaceConfig` is then empty.
+    var configProblem: ConfigProblem?
     var clientsByEndpoint: [EndpointID: HerdrSocketClient] = [:]
     var forwardersByEndpoint: [EndpointID: SSHForwarder] = [:]
     var connectivityByEndpoint: [EndpointID: ConnectivityState] = [:] {
@@ -75,13 +77,7 @@ final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         let args = parseLaunchArgs()
         let configURL = args.configPath.map { URL(fileURLWithPath: $0) } ?? ConfigStore.defaultConfigURL()
         self.configStore = ConfigStore(fileURL: configURL)
-        self.workspaceConfig = configStore.load() ?? ConfigStore.defaultSampleConfig()
-        self.selectedProjectID = workspaceConfig.selectedProjectID ?? workspaceConfig.projects.first?.id
-        for p in workspaceConfig.projects {
-            guard let key = p.lastActiveTabKey else { continue }
-            activeTabKeyByProject[p.id] = key
-            pendingRestoreTabKeyByProject[p.id] = key
-        }
+        loadConfig()
         self.bridgeBinaryPath = args.bridgePath ?? Self.resolveDefaultBridgePath()
 
         guard let host = GhosttyHost.create() else {
@@ -96,6 +92,28 @@ final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         setupClients()
         refreshAllEndpoints()
         renderUI()
+    }
+
+    /// Loads workspace.json into the app state. If it cannot be used, the state stays empty: nothing to
+    /// connect to, and no menu action has a target.
+    func loadConfig() {
+        configProblem = nil
+        switch configStore.load() {
+        case .missing:
+            workspaceConfig = ConfigStore.defaultSampleConfig()
+        case .loaded(let config):
+            workspaceConfig = config
+        case .failed(let problem):
+            NSLog("[ReGroup] Could not load %@: %@", configStore.fileURL.path, problem.localizedDescription)
+            configProblem = problem
+            workspaceConfig = .empty
+        }
+        selectedProjectID = workspaceConfig.selectedProjectID ?? workspaceConfig.projects.first?.id
+        for p in workspaceConfig.projects {
+            guard let key = p.lastActiveTabKey else { continue }
+            activeTabKeyByProject[p.id] = key
+            pendingRestoreTabKeyByProject[p.id] = key
+        }
     }
 
     private struct LaunchArgs {
@@ -185,6 +203,10 @@ final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             onTakeOverPane: { [weak self] key in self?.requestTakeOver(key) },
             onBridgeExited: { [weak self] key, code, reason in self?.handleBridgeExit(paneKey: key, exitCode: code, reason: reason) },
             onRetryConnections: { [weak self] in self?.retryConnections() },
+            onShowConfigInFinder: { [weak self] in
+                guard let url = self?.configStore.fileURL else { return }
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            },
             onNewTabAction: { [weak self] in self?.handleNewTabShortcut() },
             onClearFilterAction: { [weak self] in self?.clearWorkRootFilter() }
         ))

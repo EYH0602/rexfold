@@ -37,3 +37,5 @@ python3 -I app/scripts/run-remote-sandbox.py --host HOST --remote-herdr /abs/pat
 Set `GHOSTTY_XCFRAMEWORK=/path/to/GhosttyKit.xcframework` to build against a different copy (for example a source build of Ghostty).
 
 Remote endpoints (`sshTarget` in `workspace.json`) connect through one `ssh -L` forward per host, using your `~/.ssh/config` with `BatchMode=yes`. ReGroup finds the remote socket with `herdr session list --json`; set `sessionName` to pick a named session, or `remoteSocketPath` to skip discovery.
+
+If `workspace.json` cannot be read, is not valid, or repeats an endpoint, project or work root ID, ReGroup shows what is wrong and where, connects to nothing, and leaves the file as it is; fix it and press ⌘R. ReGroup also never saves over a `workspace.json` that another program changed while it was running: quit and reopen it to load the edit.

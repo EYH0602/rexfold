@@ -297,41 +297,9 @@ struct PinnedCloseTarget: Equatable, Sendable {
     let endpointIsOnline: Bool
 }
 
-// MARK: - Atomic Local JSON Store
+// MARK: - First-Launch Config
 
-@MainActor
-final class ConfigStore {
-    let fileURL: URL
-
-    init(fileURL: URL) {
-        self.fileURL = fileURL
-    }
-
-    func load() -> WorkspaceConfig? {
-        guard let data = try? Data(contentsOf: fileURL) else { return nil }
-        let decoder = JSONDecoder()
-        return try? decoder.decode(WorkspaceConfig.self, from: data)
-    }
-
-    func save(_ config: WorkspaceConfig) throws {
-        let dir = fileURL.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(config)
-
-        let tmpURL = dir.appendingPathComponent(".\(fileURL.lastPathComponent).tmp-\(UUID().uuidString)")
-        try data.write(to: tmpURL, options: .atomic)
-        // Atomic replace preserving prior file on error
-        _ = try FileManager.default.replaceItemAt(fileURL, withItemAt: tmpURL)
-    }
-
-    static func defaultConfigURL() -> URL {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
-        return appSupport.appendingPathComponent("ReGroup/workspace.json")
-    }
-
+extension ConfigStore {
     static func defaultSampleConfig() -> WorkspaceConfig {
         let localEp = EndpointID(rawValue: "ep_local")
         let grpARA = GroupID(rawValue: "grp_ara")

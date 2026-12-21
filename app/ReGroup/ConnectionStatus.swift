@@ -101,6 +101,7 @@ struct PaneMessage: Equatable, Sendable {
         case newTerminalHere = "New Terminal here"
         case showAllTabs = "Show all project tabs"
         case retryNow = "Retry Now"
+        case showInFinder = "Show in Finder"
     }
 
     /// Empty while a connection has only just started, to avoid flashing text.

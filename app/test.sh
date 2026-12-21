@@ -14,8 +14,10 @@ xcrun swiftc \
     "${SCRIPT_DIR}/ReGroup/SessionBackend.swift" \
     "${SCRIPT_DIR}/ReGroup/TabReconciler.swift" \
     "${SCRIPT_DIR}/ReGroup/SSHForwarder.swift" \
-    "${SCRIPT_DIR}/ReGroup/ConnectionStatus.swift" \
     "${SCRIPT_DIR}/ReGroup/Theme.swift" \
+    "${SCRIPT_DIR}/ReGroup/TabBarView.swift" \
+    "${SCRIPT_DIR}/ReGroup/TabBarView+Drag.swift" \
+    "${SCRIPT_DIR}/ReGroup/ConnectionStatus.swift" \
     "${SCRIPT_DIR}/ReGroup/EndpointStatusStripView.swift" \
     "${SCRIPT_DIR}"/Tests/*.swift \
     -o "${OUT_DIR}/ReGroupTests"

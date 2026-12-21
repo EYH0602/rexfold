@@ -173,6 +173,7 @@ final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         let tabBar = TabBarView(callbacks: .init(
             onSelectTab: { [weak self] key in self?.selectTab(key) },
             onCloseTabRequested: { [weak self] key in self?.requestCloseTab(tabKey: key) },
+            onMoveTab: { [weak self] key, target in self?.moveTab(key, before: target) },
             onNewTab: { [weak self] in self?.handleNewTabShortcut() },
             onClearFilter: { [weak self] in self?.clearWorkRootFilter() }
         ))

@@ -62,8 +62,10 @@ struct TabReconciler {
 
             // Order by project-local tabOrder; tabs not in tabOrder keep discovery order
             // (work root order in config, then Herdr tab number) so new tabs land at the end.
+            // A hand-edited config may repeat a tab: its first position wins.
             let orderIndex = Dictionary(
-                uniqueKeysWithValues: project.tabOrder.enumerated().map { ($0.element.tabKey, $0.offset) }
+                project.tabOrder.enumerated().map { ($0.element.tabKey, $0.offset) },
+                uniquingKeysWith: { first, _ in first }
             )
             discovered = discovered.enumerated().sorted { a, b in
                 let ia = orderIndex[a.element.id] ?? Int.max
@@ -114,6 +116,61 @@ struct TabReconciler {
     /// Whether a tab key belongs to `root` (same endpoint and Herdr workspace).
     static func tabKey(_ key: String, isIn root: WorkRoot) -> Bool {
         key.hasPrefix("\(root.endpointID.rawValue)|\(root.remoteSessionID)|")
+    }
+
+    /// Computes `Project.tabOrder` after the user drops a tab in the tab bar.
+    ///
+    /// Only the visible tabs trade places. Every other entry (tabs hidden by the work-root filter, or
+    /// on an endpoint that is offline or still connecting) keeps its slot. This is also the only place
+    /// that prunes: an entry goes once its endpoint has a snapshot that no longer lists the tab.
+    ///
+    /// Args:
+    ///   movedKey: Key of the dragged tab.
+    ///   targetKey: Visible tab to insert in front of; nil moves to the end of the visible tabs.
+    ///   visibleTabs: Tabs shown in the bar, in display order.
+    ///   allTabs: All of the project's current tabs, in display order.
+    ///   storedOrder: The project's saved order.
+    ///   snapshotsByEndpoint: Latest snapshots, used to tell closed tabs from unavailable ones.
+    /// Returns:
+    ///   The order to save, or nil when the drop changes nothing or refers to a tab that is gone.
+    static func tabOrder(
+        moving movedKey: String,
+        before targetKey: String?,
+        visibleTabs: [TabRecord],
+        allTabs: [TabRecord],
+        storedOrder: [RemoteRef],
+        snapshotsByEndpoint: [EndpointID: BackendSnapshot]
+    ) -> [RemoteRef]? {
+        let visible = uniqueByTabKey(visibleTabs.map(\.ref))
+        guard let from = visible.firstIndex(where: { $0.tabKey == movedKey }) else { return nil }
+        var reordered = visible
+        let moved = reordered.remove(at: from)
+        if let targetKey {
+            guard let to = reordered.firstIndex(where: { $0.tabKey == targetKey }) else { return nil }
+            reordered.insert(moved, at: to)
+        } else {
+            reordered.append(moved)
+        }
+        guard reordered != visible else { return nil }
+
+        let liveKeys = Set(allTabs.map(\.id))
+        let slots = uniqueByTabKey(storedOrder + allTabs.map(\.ref)).filter { ref in
+            liveKeys.contains(ref.tabKey) || !isClosed(ref, snapshotsByEndpoint: snapshotsByEndpoint)
+        }
+        let visibleKeys = Set(visible.map(\.tabKey))
+        var next = reordered.makeIterator()
+        return slots.map { visibleKeys.contains($0.tabKey) ? (next.next() ?? $0) : $0 }
+    }
+
+    /// True only when the tab's endpoint has reported and the tab is not in that report.
+    private static func isClosed(_ ref: RemoteRef, snapshotsByEndpoint: [EndpointID: BackendSnapshot]) -> Bool {
+        guard let snap = snapshotsByEndpoint[ref.endpointID] else { return false }
+        return !snap.tabs.contains { $0.workspaceID == ref.sessionID && $0.tabID == ref.tabID }
+    }
+
+    private static func uniqueByTabKey(_ refs: [RemoteRef]) -> [RemoteRef] {
+        var seen = Set<String>()
+        return refs.filter { seen.insert($0.tabKey).inserted }
     }
 
     private func tabs(

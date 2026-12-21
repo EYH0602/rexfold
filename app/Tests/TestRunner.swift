@@ -23,6 +23,7 @@ enum TestRunner {
     static func main() {
         let suites: [(String, [(String, () -> Void)])] = [
             ("TabReconciler", tabReconcilerTests()),
+            ("TabOrder", tabOrderTests()),
             ("SSHForward", sshForwardTests()),
             ("TabBarView", tabBarViewTests()),
         ]

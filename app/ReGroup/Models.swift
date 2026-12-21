@@ -43,9 +43,9 @@ enum ConnectivityState: String, Codable, Sendable {
     var displayLabel: String {
         switch self {
         case .online: return "Online"
-        case .reconnecting: return "Reconnecting"
+        case .reconnecting: return "Connecting"
         case .offline: return "Offline"
-        case .authFailed: return "Auth failed"
+        case .authFailed: return "Sign-in failed"
         }
     }
 }

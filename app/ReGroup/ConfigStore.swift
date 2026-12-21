@@ -76,9 +76,7 @@ final class ConfigStore {
 
         let dir = fileURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(config)
+        let data = try contents(for: config, replacing: lastContents)
 
         let tmpURL = dir.appendingPathComponent(".\(fileURL.lastPathComponent).tmp-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: tmpURL) } // only still there after an error
@@ -86,6 +84,14 @@ final class ConfigStore {
         // Atomic replace preserving prior file on error
         _ = try FileManager.default.replaceItemAt(fileURL, withItemAt: tmpURL)
         access = .writable(lastContents: data)
+    }
+
+    /// The new file contents: `config`, plus the fields of the old contents that the app does not know.
+    private func contents(for config: WorkspaceConfig, replacing old: Data?) throws -> Data {
+        let new = try JSONText(config.encoded())
+        guard let old else { return new.prettyPrinted() }
+        let known = try JSONText(WorkspaceConfig.parse(old).encoded())
+        return try JSONText(old).carryingUnknownFields(known: known, into: new).prettyPrinted()
     }
 
     /// The file's contents, or nil when there is no file.
@@ -149,6 +155,12 @@ extension WorkspaceConfig {
         return duplicates("endpoints", endpoints.map(\.id.rawValue))
             + duplicates("projects", projects.map(\.id.rawValue))
             + duplicates("workRoots", workRoots.map(\.id.rawValue))
+    }
+
+    fileprivate func encoded() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(self)
     }
 
     // MARK: - Error wording

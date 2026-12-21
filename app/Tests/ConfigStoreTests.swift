@@ -2,9 +2,9 @@ import Foundation
 
 // Tests for loading, checking and saving workspace.json, on files in a disposable directory.
 
-// MARK: - Fixtures
+// MARK: - Fixtures (shared with the other config tests)
 
-private let validJSON = """
+let validJSON = """
 {
   "version": 1,
   "endpoints": [
@@ -23,14 +23,14 @@ private let validJSON = """
 }
 """
 
-private func edited(_ old: String, _ new: String) -> String {
+func edited(_ old: String, _ new: String) -> String {
     expect(validJSON.contains(old), "fixture contains \(old)")
     return validJSON.replacingOccurrences(of: old, with: new)
 }
 
 /// Runs `body` with a path inside a new directory, holding `contents` unless nil.
 @MainActor
-private func withFile(_ contents: String?, _ body: (URL) throws -> Void) {
+func withFile(_ contents: String?, _ body: (URL) throws -> Void) {
     let base = ProcessInfo.processInfo.environment["TMPDIR"] ?? NSTemporaryDirectory()
     let dir = URL(fileURLWithPath: base).appendingPathComponent("regroup-tests-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -53,11 +53,11 @@ private func issues(_ json: String) -> [String] {
     }
 }
 
-private func problem(_ result: ConfigLoadResult) -> ConfigProblem? {
+func problem(_ result: ConfigLoadResult) -> ConfigProblem? {
     if case .failed(let problem) = result { return problem } else { return nil }
 }
 
-private func loaded(_ result: ConfigLoadResult) -> WorkspaceConfig? {
+func loaded(_ result: ConfigLoadResult) -> WorkspaceConfig? {
     if case .loaded(let config) = result { return config } else { return nil }
 }
 

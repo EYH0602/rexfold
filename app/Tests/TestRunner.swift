@@ -26,6 +26,8 @@ enum TestRunner {
             ("TabOrder", tabOrderTests()),
             ("SSHForward", sshForwardTests()),
             ("TabBarView", tabBarViewTests()),
+            ("ConnectionStatus", connectionStatusTests()),
+            ("EndpointStatusStrip", endpointStatusStripTests()),
         ]
         var total = 0
         var failedTests = 0

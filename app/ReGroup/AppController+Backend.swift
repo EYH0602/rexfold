@@ -66,9 +66,12 @@ extension ReGroupAppDelegate {
             connectivityByEndpoint[id] = .reconnecting
         case .failed(let failure):
             clientsByEndpoint.removeValue(forKey: id)?.stopEventStream()
-            if case .auth = failure {
+            switch failure {
+            case .auth(let message):
+                failureReasonByEndpoint[id] = ConnectionPresenter.shortReason(message)
                 connectivityByEndpoint[id] = .authFailed
-            } else {
+            case .transient(let message):
+                failureReasonByEndpoint[id] = ConnectionPresenter.shortReason(message)
                 connectivityByEndpoint[id] = .offline
             }
         case .idle:
@@ -95,6 +98,9 @@ extension ReGroupAppDelegate {
             onDisconnect: { [weak self] msg in
                 NSLog("[ReGroup] Endpoint %@ event stream disconnected: %@", epID.rawValue, msg)
                 DispatchQueue.main.async {
+                    if self?.failureReasonByEndpoint[epID] == nil {
+                        self?.noteBackendFailure(epID, "Connection to Herdr was lost")
+                    }
                     self?.connectivityByEndpoint[epID] = .offline
                     self?.reconcileAllProjects()
                     self?.renderUI()
@@ -121,7 +127,9 @@ extension ReGroupAppDelegate {
                         self?.renderUI()
                     }
                 } catch {
+                    let reason = ConnectionPresenter.shortReason(error)
                     DispatchQueue.main.async {
+                        self?.noteBackendFailure(epID, reason)
                         self?.connectivityByEndpoint[epID] = .offline
                         self?.reconcileAllProjects()
                         self?.renderUI()

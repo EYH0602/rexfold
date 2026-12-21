@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds and runs ReGroup unit tests. Needs no GhosttyKit; the tab bar tests use AppKit without showing a window.
+# Builds and runs ReGroup unit tests. Needs no GhosttyKit and shows no window.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -17,6 +17,8 @@ xcrun swiftc \
     "${SCRIPT_DIR}/ReGroup/Theme.swift" \
     "${SCRIPT_DIR}/ReGroup/TabBarView.swift" \
     "${SCRIPT_DIR}/ReGroup/TabBarView+Drag.swift" \
+    "${SCRIPT_DIR}/ReGroup/ConnectionStatus.swift" \
+    "${SCRIPT_DIR}/ReGroup/EndpointStatusStripView.swift" \
     "${SCRIPT_DIR}"/Tests/*.swift \
     -o "${OUT_DIR}/ReGroupTests"
 

@@ -84,7 +84,7 @@ extension ReGroupAppDelegate {
     @objc private func menuSplitRight() { splitActivePane(axis: .horizontal) }
     @objc private func menuSplitDown() { splitActivePane(axis: .vertical) }
     @objc private func menuQuickSwitcher() { showQuickSwitcher() }
-    @objc private func menuRefresh() { setupClients(); refreshAllEndpoints() }
+    @objc private func menuRefresh() { retryConnections() }
     @objc private func menuCloseActive() { requestCloseActivePaneOrTab() }
     @objc private func menuClearFilter() { clearWorkRootFilter() }
     @objc private func menuPrevTab() { cycleTab(delta: -1) }

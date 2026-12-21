@@ -10,6 +10,7 @@ final class PaneContainerView: NSView {
         var onReconnectPane: (String) -> Void
         var onTakeOverPane: (String) -> Void
         var onBridgeExited: (String, UInt32, String?) -> Void
+        var onRetryConnections: () -> Void
         var onNewTabAction: () -> Void
         var onClearFilterAction: () -> Void
     }
@@ -53,9 +54,13 @@ final class PaneContainerView: NSView {
         renderedLayoutSignature = ""
     }
 
-    func showEmptyState(title: String, primaryAction: String?, secondaryAction: String?) {
+    /// Shows a centered message instead of terminals; a no-op while the same message is showing.
+    func showMessage(_ message: PaneMessage) {
+        let sig = "message|\(message)"
+        if sig == renderedLayoutSignature { return }
+        renderedLayoutSignature = sig
         subviews.forEach { $0.removeFromSuperview() }
-        renderedLayoutSignature = "empty|\(title)"
+        if message.title.isEmpty { return }
 
         let stack = NSStackView()
         stack.orientation = .vertical
@@ -63,22 +68,34 @@ final class PaneContainerView: NSView {
         stack.alignment = .centerX
         stack.translatesAutoresizingMaskIntoConstraints = false
 
-        let label = NSTextField(labelWithString: title)
-        label.font = NSFont.systemFont(ofSize: 13, weight: .regular)
-        label.textColor = Theme.textTertiary
-        stack.addArrangedSubview(label)
+        let lines: [(String?, NSFont, NSColor)] = [
+            (message.title, NSFont.systemFont(ofSize: 13, weight: .regular),
+             message.detail == nil ? Theme.textTertiary : Theme.textSecondary),
+            (message.detail, Theme.fontSheetBody, Theme.textTertiary),
+            (message.reason, Theme.fontHostMono, Theme.textTertiary),
+        ]
+        for case (let text?, let font, let color) in lines {
+            let label = NSTextField(wrappingLabelWithString: text)
+            label.isSelectable = false
+            label.font = font
+            label.textColor = color
+            label.alignment = .center
+            stack.addArrangedSubview(label)
+            label.widthAnchor.constraint(lessThanOrEqualToConstant: 460).isActive = true
+        }
 
         let btnRow = NSStackView()
         btnRow.orientation = .horizontal
         btnRow.spacing = 10
 
-        if let primaryAction {
-            let btn = makeQuietButton(primaryAction, action: #selector(emptyPrimaryTapped))
-            btnRow.addArrangedSubview(btn)
-        }
-        if let secondaryAction {
-            let btn = makeQuietButton(secondaryAction, action: #selector(emptySecondaryTapped))
-            btnRow.addArrangedSubview(btn)
+        for action in message.actions {
+            let selector: Selector
+            switch action {
+            case .newTerminal, .newTerminalHere: selector = #selector(newTerminalTapped)
+            case .showAllTabs: selector = #selector(showAllTabsTapped)
+            case .retryNow: selector = #selector(retryNowTapped)
+            }
+            btnRow.addArrangedSubview(makeQuietButton(action.rawValue, action: selector))
         }
         if !btnRow.arrangedSubviews.isEmpty {
             stack.addArrangedSubview(btnRow)
@@ -96,6 +113,7 @@ final class PaneContainerView: NSView {
         activePaneKey: String?,
         endpoint: EndpointConfig,
         connectivity: ConnectivityState,
+        status: EndpointStatus?,
         bridgeBinaryPath: String
     ) {
         let panesByKey = Dictionary(uniqueKeysWithValues: tab.panes.map { ($0.id, $0) })
@@ -104,7 +122,7 @@ final class PaneContainerView: NSView {
         // Rebuild view hierarchy only when tab/layout/connectivity/bridge state meaningfully changes.
         let bridgeExists = FileManager.default.isExecutableFile(atPath: bridgeBinaryPath)
         let stateSummary = tab.panes.map { "\($0.id):\($0.bridgeState):\($0.activity.state.rawValue)" }.joined(separator: ",")
-        let sig = "\(tab.id)|\(tab.layout)|\(connectivity.rawValue)|\(bridgeExists)|\(activePaneKey ?? "")|\(stateSummary)"
+        let sig = "\(tab.id)|\(tab.layout)|\(connectivity.rawValue)|\(status?.detail ?? "")|\(bridgeExists)|\(activePaneKey ?? "")|\(stateSummary)"
         if sig == renderedLayoutSignature { return }
         renderedLayoutSignature = sig
 
@@ -129,11 +147,11 @@ final class PaneContainerView: NSView {
         var topAnchorTarget = topAnchor
         if connectivity != .online {
             let banner = makeBanner(
-                text: "Disconnected from \(tab.hostAlias) · Read-only · No input queued",
-                buttonTitle: "Reconnect",
-                paneKey: tab.panes.first?.id,
-                isConflict: false
+                text: status?.bannerText ?? "\(tab.hostAlias) is offline · Read-only · No input queued",
+                buttonTitle: (status?.canRetryNow ?? true) ? PaneMessage.Action.retryNow.rawValue : nil,
+                action: callbacks.onRetryConnections
             )
+            banner.toolTip = status?.detail
             banner.translatesAutoresizingMaskIntoConstraints = false
             addSubview(banner)
             NSLayoutConstraint.activate([
@@ -409,7 +427,7 @@ final class PaneContainerView: NSView {
             ])
         } else {
             // Hard-block input when offline — show muted read-only state (never fake-online!)
-            let msg = NSTextField(labelWithString: "Offline · \(hostAlias) · input blocked")
+            let msg = NSTextField(labelWithString: "\(hostAlias) · \(connectivity.displayLabel.lowercased()) · input blocked")
             msg.font = Theme.fontHostMono
             msg.textColor = Theme.textQuaternary
             msg.translatesAutoresizingMaskIntoConstraints = false
@@ -505,6 +523,14 @@ final class PaneContainerView: NSView {
     }
 
     private func makeBanner(text: String, buttonTitle: String, paneKey: String?, isConflict: Bool) -> NSView {
+        makeBanner(text: text, buttonTitle: buttonTitle, isConflict: isConflict) { [callbacks] in
+            guard let key = paneKey else { return }
+            isConflict ? callbacks.onTakeOverPane(key) : callbacks.onReconnectPane(key)
+        }
+    }
+
+    private func makeBanner(text: String, buttonTitle: String?, isConflict: Bool = false,
+                            action: @escaping () -> Void) -> NSView {
         let bar = NSView()
         bar.wantsLayer = true
         bar.layer?.backgroundColor = Theme.bgBannerMuted.cgColor
@@ -515,14 +541,8 @@ final class PaneContainerView: NSView {
         label.lineBreakMode = .byTruncatingTail
         label.translatesAutoresizingMaskIntoConstraints = false
 
-        let btn = ActionButton(title: buttonTitle) { [weak self] in
-            guard let key = paneKey else { return }
-            if isConflict {
-                self?.callbacks.onTakeOverPane(key)
-            } else {
-                self?.callbacks.onReconnectPane(key)
-            }
-        }
+        let btn = ActionButton(title: buttonTitle ?? "", handler: action)
+        btn.isHidden = buttonTitle == nil
         btn.translatesAutoresizingMaskIntoConstraints = false
 
         let rule = HairlineView(color: Theme.borderHairline)
@@ -564,8 +584,9 @@ final class PaneContainerView: NSView {
         return btn
     }
 
-    @objc private func emptyPrimaryTapped() { callbacks.onNewTabAction() }
-    @objc private func emptySecondaryTapped() { callbacks.onClearFilterAction() }
+    @objc private func newTerminalTapped() { callbacks.onNewTabAction() }
+    @objc private func showAllTabsTapped() { callbacks.onClearFilterAction() }
+    @objc private func retryNowTapped() { callbacks.onRetryConnections() }
 
     private func shellQuote(_ s: String) -> String {
         "'\(s.replacingOccurrences(of: "'", with: "'\\''"))'"

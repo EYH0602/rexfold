@@ -41,7 +41,13 @@ final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     var workspaceConfig: WorkspaceConfig!
     var clientsByEndpoint: [EndpointID: HerdrSocketClient] = [:]
     var forwardersByEndpoint: [EndpointID: SSHForwarder] = [:]
-    var connectivityByEndpoint: [EndpointID: ConnectivityState] = [:]
+    var connectivityByEndpoint: [EndpointID: ConnectivityState] = [:] {
+        didSet { connectivityDidChange(from: oldValue) }
+    }
+    /// Endpoints that began connecting within the grace period, with the state shown until it ends.
+    var settlingByEndpoint: [EndpointID: (from: ConnectivityState, timer: DispatchWorkItem)] = [:]
+    /// Short reason of each endpoint's last failure; cleared when it comes online.
+    var failureReasonByEndpoint: [EndpointID: String] = [:]
     var snapshotsByEndpoint: [EndpointID: BackendSnapshot] = [:]
     var tabsByProject: [ProjectID: [TabRecord]] = [:]
     var seenCompletionSeqByPane: [String: Int] = [:]
@@ -178,6 +184,7 @@ final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             onReconnectPane: { [weak self] key in self?.reconnectPane(key) },
             onTakeOverPane: { [weak self] key in self?.requestTakeOver(key) },
             onBridgeExited: { [weak self] key, code, reason in self?.handleBridgeExit(paneKey: key, exitCode: code, reason: reason) },
+            onRetryConnections: { [weak self] in self?.retryConnections() },
             onNewTabAction: { [weak self] in self?.handleNewTabShortcut() },
             onClearFilterAction: { [weak self] in self?.clearWorkRootFilter() }
         ))

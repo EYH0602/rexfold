@@ -139,7 +139,7 @@ enum OwnershipState: Equatable, Sendable {
 
 // MARK: - Persisted Workspace Organization
 
-struct EndpointConfig: Identifiable, Codable, Sendable {
+struct EndpointConfig: Identifiable, Equatable, Codable, Sendable {
     let id: EndpointID
     var alias: String
     var backendKind: BackendKind

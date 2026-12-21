@@ -45,11 +45,16 @@ final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     var sidebarView: SidebarView?
     var tabBarView: TabBarView?
     var paneContainer: PaneContainerView?
+    var configNoticeView: ConfigNoticeView?
 
     var configStore: ConfigStore!
     var workspaceConfig: WorkspaceConfig!
     /// Why workspace.json could not be loaded; `workspaceConfig` is then empty.
     var configProblem: ConfigProblem?
+    /// Set while UI changes are not being saved.
+    var configNotice: ConfigNotice? {
+        didSet { configNoticeView?.update(configNotice) }
+    }
     var clientsByEndpoint: [EndpointID: HerdrSocketClient] = [:]
     var forwardersByEndpoint: [EndpointID: SSHForwarder] = [:]
     var connectivityByEndpoint: [EndpointID: ConnectivityState] = [:] {
@@ -103,28 +108,6 @@ final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         setupClients()
         refreshAllEndpoints()
         renderUI()
-    }
-
-    /// Loads workspace.json into the app state. If it cannot be used, the state stays empty: nothing to
-    /// connect to, and no menu action has a target.
-    func loadConfig() {
-        configProblem = nil
-        switch configStore.load() {
-        case .missing:
-            workspaceConfig = ConfigStore.defaultSampleConfig()
-        case .loaded(let config):
-            workspaceConfig = config
-        case .failed(let problem):
-            NSLog("[ReGroup] Could not load %@: %@", configStore.fileURL.path, problem.localizedDescription)
-            configProblem = problem
-            workspaceConfig = .empty
-        }
-        selectedProjectID = workspaceConfig.selectedProjectID ?? workspaceConfig.projects.first?.id
-        for p in workspaceConfig.projects {
-            guard let key = p.lastActiveTabKey else { continue }
-            activeTabKeyByProject[p.id] = key
-            pendingRestoreTabKeyByProject[p.id] = key
-        }
     }
 
     private static func resolveDefaultBridgePath() -> String {
@@ -191,20 +174,28 @@ final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             onTakeOverPane: { [weak self] key in self?.requestTakeOver(key) },
             onBridgeExited: { [weak self] key, code, reason in self?.handleBridgeExit(paneKey: key, exitCode: code, reason: reason) },
             onRetryConnections: { [weak self] in self?.retryConnections() },
-            onShowConfigInFinder: { [weak self] in
-                guard let url = self?.configStore.fileURL else { return }
-                NSWorkspace.shared.activateFileViewerSelecting([url])
-            },
+            onShowConfigInFinder: { [weak self] in self?.showConfigInFinder() },
             onNewTabAction: { [weak self] in self?.handleNewTabShortcut() },
             onClearFilterAction: { [weak self] in self?.clearWorkRootFilter() }
         ))
         panes.translatesAutoresizingMaskIntoConstraints = false
+
+        let notice = ConfigNoticeView(
+            onAction: { [weak self] action in
+                switch action {
+                case .reload: self?.retryConnections()
+                case .saveAgain: self?.persistConfig()
+                }
+            },
+            onShowFile: { [weak self] in self?.showConfigInFinder() }
+        )
 
         let rightCol = NSView()
         rightCol.wantsLayer = true
         rightCol.layer?.backgroundColor = Theme.bgCanvas.cgColor
         rightCol.translatesAutoresizingMaskIntoConstraints = false
         rightCol.addSubview(tabBar)
+        rightCol.addSubview(notice)
         rightCol.addSubview(panes)
 
         let root = NSView(frame: win.contentRect(forFrameRect: win.frame))
@@ -228,7 +219,11 @@ final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             tabBar.leadingAnchor.constraint(equalTo: rightCol.leadingAnchor),
             tabBar.trailingAnchor.constraint(equalTo: rightCol.trailingAnchor),
 
-            panes.topAnchor.constraint(equalTo: tabBar.bottomAnchor),
+            notice.topAnchor.constraint(equalTo: tabBar.bottomAnchor),
+            notice.leadingAnchor.constraint(equalTo: rightCol.leadingAnchor),
+            notice.trailingAnchor.constraint(equalTo: rightCol.trailingAnchor),
+
+            panes.topAnchor.constraint(equalTo: notice.bottomAnchor),
             panes.leadingAnchor.constraint(equalTo: rightCol.leadingAnchor),
             panes.trailingAnchor.constraint(equalTo: rightCol.trailingAnchor),
             panes.bottomAnchor.constraint(equalTo: rightCol.bottomAnchor),
@@ -243,6 +238,11 @@ final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         self.sidebarView = sidebar
         self.tabBarView = tabBar
         self.paneContainer = panes
+        self.configNoticeView = notice
+    }
+
+    private func showConfigInFinder() {
+        NSWorkspace.shared.activateFileViewerSelecting([configStore.fileURL])
     }
 
     // MARK: - App Lifecycle (Detach Only on Quit!)

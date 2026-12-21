@@ -8,17 +8,13 @@ extension ReGroupAppDelegate {
     func setupClients() {
         for (_, c) in clientsByEndpoint { c.stopEventStream() }
         clientsByEndpoint.removeAll()
-        let configured = Set(workspaceConfig.endpoints.map(\.id))
-        for (id, fwd) in forwardersByEndpoint where !configured.contains(id) {
-            fwd.stop()
-            forwardersByEndpoint[id] = nil
+        // Set all states first: starting a forwarder reconciles the tabs, which gives up on restoring
+        // the active tab of an endpoint that is not connecting.
+        for ep in workspaceConfig.endpoints {
+            connectivityByEndpoint[ep.id] = ep.simulatedOffline == true ? .offline : .reconnecting
         }
 
-        for ep in workspaceConfig.endpoints {
-            if ep.simulatedOffline == true {
-                connectivityByEndpoint[ep.id] = .offline
-                continue
-            }
+        for ep in workspaceConfig.endpoints where ep.simulatedOffline != true {
             guard Self.needsForward(ep) else {
                 startClient(for: ep)
                 continue
@@ -28,7 +24,6 @@ extension ReGroupAppDelegate {
             if let local = fwd.localizedEndpoint() {
                 startClient(for: local)
             } else {
-                connectivityByEndpoint[ep.id] = .reconnecting
                 fwd.start() // no-op while already connecting; restarts after a failure (e.g. on ⌘R)
             }
         }
@@ -90,23 +85,31 @@ extension ReGroupAppDelegate {
 
         let epID = ep.id
         client.startEventStream(
-            onEvent: { [weak self] event in
+            onEvent: { [weak self, weak client] event in
                 DispatchQueue.main.async {
-                    self?.handleBackendEvent(endpointID: epID, event: event)
+                    guard let self, self.isCurrent(client, for: epID) else { return }
+                    self.handleBackendEvent(endpointID: epID, event: event)
                 }
             },
-            onDisconnect: { [weak self] msg in
+            onDisconnect: { [weak self, weak client] msg in
                 NSLog("[ReGroup] Endpoint %@ event stream disconnected: %@", epID.rawValue, msg)
                 DispatchQueue.main.async {
-                    if self?.failureReasonByEndpoint[epID] == nil {
-                        self?.noteBackendFailure(epID, "Connection to Herdr was lost")
+                    guard let self, self.isCurrent(client, for: epID) else { return }
+                    if self.failureReasonByEndpoint[epID] == nil {
+                        self.noteBackendFailure(epID, "Connection to Herdr was lost")
                     }
-                    self?.connectivityByEndpoint[epID] = .offline
-                    self?.reconcileAllProjects()
-                    self?.renderUI()
+                    self.connectivityByEndpoint[epID] = .offline
+                    self.reconcileAllProjects()
+                    self.renderUI()
                 }
             }
         )
+    }
+
+    /// False for a client replaced since it was asked: its answer may come from a host that the
+    /// endpoint no longer points to.
+    func isCurrent(_ client: HerdrSocketClient?, for id: EndpointID) -> Bool {
+        client != nil && clientsByEndpoint[id] === client
     }
 
     func refreshAllEndpoints() {
@@ -121,18 +124,20 @@ extension ReGroupAppDelegate {
                 do {
                     let snap = try client.fetchSnapshot()
                     DispatchQueue.main.async {
-                        self?.snapshotsByEndpoint[epID] = snap
-                        self?.connectivityByEndpoint[epID] = .online
-                        self?.reconcileAllProjects()
-                        self?.renderUI()
+                        guard let self, self.isCurrent(client, for: epID) else { return }
+                        self.snapshotsByEndpoint[epID] = snap
+                        self.connectivityByEndpoint[epID] = .online
+                        self.reconcileAllProjects()
+                        self.renderUI()
                     }
                 } catch {
                     let reason = ConnectionPresenter.shortReason(error)
                     DispatchQueue.main.async {
-                        self?.noteBackendFailure(epID, reason)
-                        self?.connectivityByEndpoint[epID] = .offline
-                        self?.reconcileAllProjects()
-                        self?.renderUI()
+                        guard let self, self.isCurrent(client, for: epID) else { return }
+                        self.noteBackendFailure(epID, reason)
+                        self.connectivityByEndpoint[epID] = .offline
+                        self.reconcileAllProjects()
+                        self.renderUI()
                     }
                 }
             }
@@ -146,10 +151,11 @@ extension ReGroupAppDelegate {
             DispatchQueue.global(qos: .utility).async { [weak self] in
                 if let snap = try? client.fetchSnapshot() {
                     DispatchQueue.main.async {
-                        self?.snapshotsByEndpoint[endpointID] = snap
-                        self?.connectivityByEndpoint[endpointID] = .online
-                        self?.reconcileAllProjects()
-                        self?.renderUI()
+                        guard let self, self.isCurrent(client, for: endpointID) else { return }
+                        self.snapshotsByEndpoint[endpointID] = snap
+                        self.connectivityByEndpoint[endpointID] = .online
+                        self.reconcileAllProjects()
+                        self.renderUI()
                     }
                 }
             }

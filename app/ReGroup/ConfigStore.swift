@@ -34,7 +34,8 @@ struct ConfigProblem: LocalizedError, Equatable, Sendable {
 
 enum ConfigSaveError: LocalizedError {
     case notLoaded
-    case changedOnDisk
+    /// The file was edited since it was last loaded or saved; `problem` is set if the edit cannot be loaded.
+    case changedOnDisk(problem: ConfigProblem?)
 
     var errorDescription: String? {
         switch self {
@@ -80,10 +81,47 @@ final class ConfigStore {
         }
     }
 
-    func save(_ config: WorkspaceConfig) throws {
-        guard case .writable(let lastContents) = access else { throw ConfigSaveError.notLoaded }
-        if let current = try readFile(), current != lastContents { throw ConfigSaveError.changedOnDisk }
+    /// Loads the file again if it was edited since the last load or save; nil means there is nothing new.
+    /// If the edit cannot be loaded, the config from before stays valid: saving works again as soon as
+    /// the edit is undone, and is refused until then. A deleted file is not an edit; the next save
+    /// writes it again.
+    func reload() -> ConfigLoadResult? {
+        guard case .writable = access else { return load() }
+        do {
+            guard let edit = try readEdit() else { return nil }
+            access = .writable(lastContents: edit.contents)
+            return .loaded(edit.config)
+        } catch {
+            return .failed(error)
+        }
+    }
 
+    /// The file's contents and config if they are not what this store last loaded or saved. An edit
+    /// that means the same to the app (formatting, unknown fields) is taken over without a word.
+    private func readEdit() throws(ConfigProblem) -> (contents: Data, config: WorkspaceConfig)? {
+        guard case .writable(let lastContents) = access,
+              let contents = try readFile(), contents != lastContents else { return nil }
+        let config = try WorkspaceConfig.parse(contents)
+        if let lastContents, let last = try? WorkspaceConfig.parse(lastContents).encoded(), last == (try? config.encoded()) {
+            access = .writable(lastContents: contents)
+            return nil
+        }
+        return (contents, config)
+    }
+
+    func save(_ config: WorkspaceConfig) throws {
+        guard case .writable = access else { throw ConfigSaveError.notLoaded }
+        let isEdited: Bool
+        do throws(ConfigProblem) {
+            isEdited = try readEdit() != nil
+        } catch {
+            throw ConfigSaveError.changedOnDisk(problem: error)
+        }
+        if isEdited { throw ConfigSaveError.changedOnDisk(problem: nil) }
+        guard case .writable(let lastContents) = access else { throw ConfigSaveError.notLoaded }
+
+        // Replacing a link fails, so write to the file it points to.
+        let fileURL = fileURL.resolvingSymlinksInPath()
         let dir = fileURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let data = try contents(for: config, replacing: lastContents)

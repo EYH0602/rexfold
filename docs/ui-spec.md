@@ -106,7 +106,13 @@ blocked  >  waiting  >  working  >  completed (unseen)  >  stale  >  unknown
   - Terminal input is blocked locally; no keystrokes are queued for blind replay (see [contracts.md](contracts.md#4-offline-write-restrictions)).
 - **Reconciliation:** Tabs are never deleted on disconnect. They are removed only after reconnect fetches an authoritative backend snapshot confirming the tab no longer exists.
 
-### 4.6 Close-Target Confirmation Pinning
+### 4.6 Unsaved Changes
+While ReGroup cannot save to `workspace.json`, a strip between the tab bar and the terminals says why and what to do, until a save or reload succeeds. It has its own row (terminals shrink, nothing is covered), wraps instead of widening the window, and never takes focus.
+- File edited by another program: `Reload` (same as `⌘R`) loads it and drops the unsaved changes.
+- Edit cannot be loaded: the strip names the problem and the session keeps running; `Show in Finder` and `Reload`.
+- Any other failure, such as a full disk: `Try Again`.
+
+### 4.7 Close-Target Confirmation Pinning
 Closing a tab or pane terminates remote or local processes and must never hit the wrong target:
 
 1. Before opening the confirmation popover/sheet, capture an immutable `PinnedCloseTarget` (`backendID`, `sessionID`, `tabID`, `paneID`, `displayTitle`, `hostAlias`, `workRootLabel`).
@@ -115,7 +121,7 @@ Closing a tab or pane terminates remote or local processes and must never hit th
 4. If the pinned target disappears, disconnects, or mismatches before confirmation completes, abort cleanly with a non-destructive toast (`Target changed or offline — nothing closed`).
 5. Cancel, sheet dismissal, timeout, or transport error never dispatches a close call and never auto-retries.
 
-### 4.7 Focus & Keyboard Ergonomics
+### 4.8 Focus & Keyboard Ergonomics
 - `⌘⇧[` / `⌘⇧]`: cycle tabs inside current view.
 - `⌘⌥↑` / `⌘⌥↓`: move across Projects/Work Roots in sidebar.
 - `⌘T`: new tab (opens Target Picker when on unfiltered multi-root Project; spawns directly when filtered or single-root).

@@ -14,6 +14,10 @@ xcrun swiftc \
     "${SCRIPT_DIR}/ReGroup/ConfigStore.swift" \
     "${SCRIPT_DIR}/ReGroup/JSONText.swift" \
     "${SCRIPT_DIR}/ReGroup/LaunchArgs.swift" \
+    "${SCRIPT_DIR}/ReGroup/ConfigReload.swift" \
+    "${SCRIPT_DIR}/ReGroup/ConfigNotice.swift" \
+    "${SCRIPT_DIR}/ReGroup/ConfigNoticeView.swift" \
+    "${SCRIPT_DIR}/ReGroup/ActionButton.swift" \
     "${SCRIPT_DIR}/ReGroup/SessionBackend.swift" \
     "${SCRIPT_DIR}/ReGroup/TabReconciler.swift" \
     "${SCRIPT_DIR}/ReGroup/SSHForwarder.swift" \

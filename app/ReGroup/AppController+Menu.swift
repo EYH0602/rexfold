@@ -38,7 +38,7 @@ extension ReGroupAppDelegate {
         quickSwitch.target = self
         fileMenu.addItem(quickSwitch)
 
-        let refresh = NSMenuItem(title: "Refresh Backends", action: #selector(menuRefresh), keyEquivalent: "r")
+        let refresh = NSMenuItem(title: "Reload Config and Reconnect", action: #selector(menuRefresh), keyEquivalent: "r")
         refresh.target = self
         fileMenu.addItem(refresh)
 

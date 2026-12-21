@@ -138,12 +138,26 @@ private final class LockedBuffer: @unchecked Sendable {
     }
 }
 
-/// Cancellation token shared with background readiness probes.
+/// Cancellation token shared with the background work of one attempt.
 private final class CancelFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var cancelled = false
-    func cancel() { lock.lock(); cancelled = true; lock.unlock() }
+    private var process: Process?
+    func cancel() {
+        lock.lock(); defer { lock.unlock() }
+        cancelled = true
+        if let process, process.isRunning { process.terminate() }
+        process = nil
+    }
     var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
+
+    /// Starts `new` and terminates it on `cancel()`. Throws if already cancelled.
+    func run(_ new: Process) throws {
+        lock.lock(); defer { lock.unlock() }
+        if cancelled { throw CancellationError() }
+        try new.run()
+        process = new
+    }
 }
 
 @MainActor
@@ -195,8 +209,9 @@ final class SSHForwarder {
         let host = self.host
         let localDir = self.localDir
         let ep = endpoint
+        let flag = attemptFlag
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let remote = Self.resolveRemoteSocket(endpoint: ep, host: host)
+            let remote = Self.resolveRemoteSocket(endpoint: ep, host: host, flag: flag)
             DispatchQueue.main.async {
                 guard let self, self.generation == gen else { return }
                 switch remote {
@@ -339,7 +354,7 @@ final class SSHForwarder {
     }
 
     /// Uses `remoteSocketPath` when configured; otherwise asks the remote Herdr (one SSH exec).
-    nonisolated private static func resolveRemoteSocket(endpoint: EndpointConfig, host: String)
+    nonisolated private static func resolveRemoteSocket(endpoint: EndpointConfig, host: String, flag: CancelFlag)
         -> Result<String, SSHForward.Failure> {
         if let fixed = endpoint.remoteSocketPath, !fixed.isEmpty { return .success(fixed) }
 
@@ -351,7 +366,7 @@ final class SSHForwarder {
         let outPipe = Pipe(), errPipe = Pipe()
         p.standardOutput = outPipe
         p.standardError = errPipe
-        do { try p.run() } catch { return .failure(.transient("cannot launch ssh: \(error.localizedDescription)")) }
+        do { try flag.run(p) } catch { return .failure(.transient("cannot launch ssh: \(error.localizedDescription)")) }
 
         let timeout = DispatchWorkItem { if p.isRunning { p.terminate() } }
         DispatchQueue.global().asyncAfter(deadline: .now() + 90, execute: timeout)

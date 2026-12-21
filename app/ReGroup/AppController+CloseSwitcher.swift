@@ -84,9 +84,10 @@ extension ReGroupAppDelegate {
                     }
                     let newSnap = try client.fetchSnapshot()
                     DispatchQueue.main.async {
-                        self?.snapshotsByEndpoint[epID] = newSnap
-                        self?.reconcileAllProjects()
-                        self?.renderUI()
+                        guard let self, self.isCurrent(client, for: epID) else { return }
+                        self.snapshotsByEndpoint[epID] = newSnap
+                        self.reconcileAllProjects()
+                        self.renderUI()
                     }
                 } catch {
                     NSLog("[ReGroup] Pinned close failed (no retry): %@", error.localizedDescription)

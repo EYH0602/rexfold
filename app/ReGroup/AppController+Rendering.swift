@@ -7,18 +7,22 @@ extension ReGroupAppDelegate {
 
     func renderUI() {
         guard let sidebarView, let tabBarView, let paneContainer else { return }
+        let presenter = connectionPresenter()
+        let connectivity = presenter.shownConnectivity
+        let statuses = presenter.statusByEndpoint
         sidebarView.reload(
             config: workspaceConfig,
             selectedProjectID: selectedProjectID,
             filteredWorkRootID: filteredWorkRootID,
             tabsByProject: tabsByProject,
-            connectivityByEndpoint: connectivityByEndpoint
+            connectivityByEndpoint: connectivity,
+            statusByEndpoint: statuses
         )
 
         guard let projectID = selectedProjectID,
               let project = workspaceConfig.projects.first(where: { $0.id == projectID }) else {
-            tabBarView.reload(tabs: [], activeTabKey: nil, filterAlias: nil, connectivityByEndpoint: connectivityByEndpoint)
-            paneContainer.showEmptyState(title: "No project selected", primaryAction: nil, secondaryAction: nil)
+            tabBarView.reload(tabs: [], activeTabKey: nil, filterAlias: nil, connectivityByEndpoint: connectivity)
+            paneContainer.showMessage(PaneMessage(title: "No project selected"))
             return
         }
 
@@ -32,6 +36,7 @@ extension ReGroupAppDelegate {
             visibleTabs = allProjectTabs
         }
 
+        let endpointItems = presenter.tabBarItems(projectID: projectID, filter: filterRoot?.id, visibleTabs: visibleTabs)
         let activeKey: String?
         if let cur = activeTabKeyByProject[projectID], visibleTabs.contains(where: { $0.id == cur }) {
             activeKey = cur
@@ -39,11 +44,12 @@ extension ReGroupAppDelegate {
                   activeTabKeyByProject[projectID] == pending,
                   filterRoot.map({ TabReconciler.tabKey(pending, isIn: $0) }) ?? true {
             // Last launch's tab lives on an endpoint that is still connecting: wait for it.
-            let host = TabReconciler.endpointID(ofTabKey: pending)
-                .flatMap { id in workspaceConfig.endpoints.first { $0.id == id }?.alias } ?? "host"
             tabBarView.reload(tabs: visibleTabs, activeTabKey: nil, filterAlias: filterAlias,
-                              connectivityByEndpoint: connectivityByEndpoint)
-            paneContainer.showEmptyState(title: "Connecting to \(host)…", primaryAction: nil, secondaryAction: nil)
+                              connectivityByEndpoint: connectivity, statusByEndpoint: statuses,
+                              endpointItems: endpointItems)
+            paneContainer.showMessage(presenter.paneMessage(
+                project: project, filter: filterRoot?.id, restoringFrom: TabReconciler.endpointID(ofTabKey: pending)
+            ))
             return
         } else {
             activeKey = visibleTabs.first?.id
@@ -54,42 +60,26 @@ extension ReGroupAppDelegate {
             tabs: visibleTabs,
             activeTabKey: activeKey,
             filterAlias: filterAlias,
-            connectivityByEndpoint: connectivityByEndpoint
+            connectivityByEndpoint: connectivity,
+            statusByEndpoint: statuses,
+            endpointItems: endpointItems
         )
-
-        let roots = workspaceConfig.workRoots.filter { $0.projectID == projectID }
-        if roots.isEmpty {
-            paneContainer.showEmptyState(title: "No work roots configured for \(project.name)", primaryAction: nil, secondaryAction: nil)
-            return
-        }
 
         guard let activeKey, let activeTab = visibleTabs.first(where: { $0.id == activeKey }),
               let ep = effectiveEndpoint(activeTab.ref.endpointID) else {
-            if let filterAlias {
-                paneContainer.showEmptyState(
-                    title: "No open tabs in \(filterAlias)",
-                    primaryAction: "New Terminal here",
-                    secondaryAction: "Show all project tabs"
-                )
-            } else {
-                paneContainer.showEmptyState(
-                    title: "No open tabs in \(project.name)",
-                    primaryAction: "New Terminal",
-                    secondaryAction: nil
-                )
-            }
+            paneContainer.showMessage(presenter.paneMessage(project: project, filter: filterRoot?.id))
             return
         }
 
         let activePaneKey = activePaneKeyByTab[activeTab.id] ?? activeTab.panes.first?.id
         if let activePaneKey { activePaneKeyByTab[activeTab.id] = activePaneKey }
-        let conn = connectivityByEndpoint[ep.id] ?? .offline
 
         paneContainer.render(
             tab: activeTab,
             activePaneKey: activePaneKey,
             endpoint: ep,
-            connectivity: conn,
+            connectivity: connectivity[ep.id] ?? .offline,
+            status: statuses[ep.id],
             bridgeBinaryPath: bridgeBinaryPath
         )
     }

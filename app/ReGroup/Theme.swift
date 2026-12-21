@@ -80,6 +80,8 @@ final class StatusIndicatorView: NSView {
         case hidden
         case dot(NSColor, size: CGFloat, pulsing: Bool)
         case hollowRing(NSColor, dashed: Bool)
+        case ellipsis(NSColor)    // connecting
+        case exclamation(NSColor) // needs the user
     }
 
     var mode: Mode = .hidden {
@@ -92,6 +94,19 @@ final class StatusIndicatorView: NSView {
     }
 
     override var intrinsicContentSize: NSSize { NSSize(width: 14, height: 14) }
+
+    /// Spoken name of the connection symbols; activity dots stay silent as before.
+    private var connectionLabel: String? {
+        switch mode {
+        case .ellipsis: return ConnectivityState.reconnecting.displayLabel
+        case .exclamation: return ConnectivityState.authFailed.displayLabel
+        case .hollowRing(_, dashed: true): return ConnectivityState.offline.displayLabel
+        case .hidden, .dot, .hollowRing: return nil
+        }
+    }
+    override func isAccessibilityElement() -> Bool { connectionLabel != nil }
+    override func accessibilityRole() -> NSAccessibility.Role? { .image }
+    override func accessibilityLabel() -> String? { connectionLabel }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -140,12 +155,25 @@ final class StatusIndicatorView: NSView {
                 ctx.setLineDash(phase: 0, lengths: [2.0, 1.8])
             }
             ctx.strokeEllipse(in: rect)
+        case .ellipsis(let color):
+            ctx.setFillColor(color.cgColor)
+            for dx in [-3.5, 0, 3.5] {
+                ctx.fillEllipse(in: CGRect(x: cx + dx - 1, y: cy - 1, width: 2, height: 2))
+            }
+        case .exclamation(let color):
+            ctx.setFillColor(color.cgColor)
+            ctx.fill(CGRect(x: cx - 0.9, y: cy - 1.2, width: 1.8, height: 5.2))
+            ctx.fillEllipse(in: CGRect(x: cx - 1.1, y: cy - 4.4, width: 2.2, height: 2.2))
         }
     }
 
     static func forRollup(activity: ActivityState, isUnseen: Bool, connectivity: ConnectivityState) -> Mode {
         switch connectivity {
-        case .offline, .reconnecting, .authFailed:
+        case .reconnecting:
+            return .ellipsis(Theme.textTertiary)
+        case .authFailed:
+            return .exclamation(Theme.stateWaiting)
+        case .offline:
             return .hollowRing(Theme.stateOffline, dashed: true)
         case .online:
             switch activity {

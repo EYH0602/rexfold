@@ -17,6 +17,10 @@ final class TabBarView: NSView {
     private let filterChip = NSView()
     private let filterLabel = NSTextField(labelWithString: "")
     private let addButton = NSButton(title: "+", target: nil, action: nil)
+    private let endpointStrip = EndpointStatusStripView()
+    private var tabsFillWidth: NSLayoutConstraint!
+    private var tabsHugContent: [NSLayoutConstraint] = []
+    private var keepSomeTabs: NSLayoutConstraint!
     private var scrollLeadingNoFilter: NSLayoutConstraint!
     private var scrollLeadingWithFilter: NSLayoutConstraint!
 
@@ -76,11 +80,26 @@ final class TabBarView: NSView {
         addSubview(filterChip)
         addSubview(scrollView)
         addSubview(addButton)
+        addSubview(endpointStrip)
         addSubview(bottomHairline)
 
         scrollLeadingNoFilter = scrollView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10)
         scrollLeadingWithFilter = scrollView.leadingAnchor.constraint(equalTo: filterChip.trailingAnchor, constant: 8)
         scrollLeadingNoFilter.isActive = true
+
+        // With status items, the tab area shrinks to its tabs so the items follow the last tab and
+        // stay visible when tabs overflow (down to 140 pt of tabs, then the items truncate).
+        // Priorities below 500 (windowSizeStayPut) keep long tabs from widening the window.
+        tabsFillWidth = scrollView.trailingAnchor.constraint(equalTo: addButton.leadingAnchor, constant: -8)
+        tabsFillWidth.isActive = true
+        let atMostTabs = scrollView.widthAnchor.constraint(lessThanOrEqualTo: tabsStack.widthAnchor, constant: 6)
+        keepSomeTabs = scrollView.widthAnchor.constraint(greaterThanOrEqualToConstant: 0) // set in reload
+        let allTabs = scrollView.widthAnchor.constraint(equalTo: tabsStack.widthAnchor, constant: 6)
+        atMostTabs.priority = .init(999)
+        keepSomeTabs.priority = .init(490)
+        allTabs.priority = .init(400)
+        tabsHugContent = [atMostTabs, keepSomeTabs, allTabs,
+                          endpointStrip.trailingAnchor.constraint(lessThanOrEqualTo: addButton.leadingAnchor, constant: -8)]
 
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: Theme.topBarHeight),
@@ -95,7 +114,8 @@ final class TabBarView: NSView {
             clearBtn.trailingAnchor.constraint(equalTo: filterChip.trailingAnchor, constant: -5),
             clearBtn.centerYAnchor.constraint(equalTo: filterChip.centerYAnchor),
 
-            scrollView.trailingAnchor.constraint(equalTo: addButton.leadingAnchor, constant: -8),
+            endpointStrip.leadingAnchor.constraint(equalTo: scrollView.trailingAnchor, constant: 2),
+            endpointStrip.centerYAnchor.constraint(equalTo: centerYAnchor),
             scrollView.topAnchor.constraint(equalTo: topAnchor),
             scrollView.bottomAnchor.constraint(equalTo: bottomHairline.topAnchor),
 
@@ -120,12 +140,23 @@ final class TabBarView: NSView {
         fatalError("init(coder:) is not supported")
     }
 
+    /// Args:
+    ///   statusByEndpoint: Endpoints that are not online; their cached tabs show that state.
+    ///   endpointItems: Endpoints without tabs to show, listed after the tabs.
     func reload(
         tabs: [TabRecord],
         activeTabKey: String?,
         filterAlias: String?,
-        connectivityByEndpoint: [EndpointID: ConnectivityState]
+        connectivityByEndpoint: [EndpointID: ConnectivityState],
+        statusByEndpoint: [EndpointID: EndpointStatus] = [:],
+        endpointItems: [EndpointStatus] = []
     ) {
+        endpointStrip.update(endpointItems)
+        if endpointItems.isEmpty == tabsHugContent[0].isActive {
+            tabsFillWidth.isActive = false
+            NSLayoutConstraint.deactivate(tabsHugContent)
+            NSLayoutConstraint.activate(endpointItems.isEmpty ? [tabsFillWidth] : tabsHugContent)
+        }
         if let filterAlias, !filterAlias.isEmpty {
             filterChip.isHidden = false
             filterLabel.stringValue = filterAlias
@@ -151,11 +182,13 @@ final class TabBarView: NSView {
                 isActive: tab.id == activeTabKey,
                 showHostMarker: showHostMarker,
                 connectivity: conn,
+                status: statusByEndpoint[tab.ref.endpointID],
                 onSelect: { [weak self] in self?.callbacks.onSelectTab(tab.id) },
                 onClose: { [weak self] in self?.callbacks.onCloseTabRequested(tab.id) }
             )
             tabsStack.addArrangedSubview(pill)
         }
+        keepSomeTabs.constant = tabs.isEmpty ? 0 : min(140, tabsStack.fittingSize.width + 6)
     }
 
     @objc private func newTabTapped() {
@@ -180,6 +213,7 @@ private final class TabPillView: NSView {
         isActive: Bool,
         showHostMarker: Bool,
         connectivity: ConnectivityState,
+        status: EndpointStatus?,
         onSelect: @escaping () -> Void,
         onClose: @escaping () -> Void
     ) {
@@ -193,7 +227,7 @@ private final class TabPillView: NSView {
         layer?.cornerRadius = 6
         layer?.backgroundColor = isActive ? Theme.bgSelected.cgColor : NSColor.clear.cgColor
         alphaValue = isOffline ? 0.58 : 1.0
-        toolTip = "\(tab.hostAlias) · \(tab.title)\(isOffline ? " (Offline)" : "")"
+        toolTip = "\(tab.hostAlias) · \(tab.title)\(status.map { "\n\($0.detail)" } ?? "")"
 
         let dot = StatusIndicatorView()
         dot.mode = StatusIndicatorView.forRollup(
@@ -215,10 +249,12 @@ private final class TabPillView: NSView {
             dot.heightAnchor.constraint(equalToConstant: 10).isActive = true
         }
 
-        if showHostMarker {
-            let host = NSTextField(labelWithString: tab.hostAlias)
+        let hostParts = [showHostMarker ? tab.hostAlias : nil, isOffline ? connectivity.displayLabel.lowercased() : nil]
+            .compactMap { $0 }
+        if !hostParts.isEmpty {
+            let host = NSTextField(labelWithString: hostParts.joined(separator: " · "))
             host.font = Theme.fontHostMono
-            host.textColor = isActive ? Theme.textSecondary : Theme.textQuaternary
+            host.textColor = isActive || isOffline ? Theme.textSecondary : Theme.textQuaternary
             stack.addArrangedSubview(host)
         }
 

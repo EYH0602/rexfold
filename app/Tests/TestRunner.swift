@@ -25,6 +25,7 @@ enum TestRunner {
             ("TabReconciler", tabReconcilerTests()),
             ("SSHForward", sshForwardTests()),
             ("ConnectionStatus", connectionStatusTests()),
+            ("EndpointStatusStrip", endpointStatusStripTests()),
         ]
         var total = 0
         var failedTests = 0

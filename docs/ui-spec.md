@@ -97,9 +97,12 @@ blocked  >  waiting  >  working  >  completed (unseen)  >  stale  >  unknown
 ### 4.5 Offline, Reconnecting & Auth-Failed States
 - **Independent fault isolation:** One offline Work Root never blocks or dims sibling Work Roots in the same Project.
 - **Visual treatment:**
-  - Sidebar Work Root row: text dims to `--text-tertiary`, trailing indicator becomes hollow dashed ring (`#585e6a`).
-  - Tabs belonging to that root: remain in place in their Project tab bar (preserving order and scroll context) with muted title (`opacity: 0.55`) and subtle dashed bottom hairline.
-  - Viewing an offline tab shows a slim, non-modal `28px` status strip above the pane: `Disconnected from gpu-01 · Read-only · Last seen 4m ago` with a quiet `Reconnect` button.
+  - Sidebar Work Root row: text dims to `--text-tertiary`, trailing indicator becomes three dots (connecting), a hollow dashed ring `#585e6a` (offline), or an amber `!` (sign-in failed).
+  - Hosts with Work Roots in the current view but no tabs to show: one status item per host after the last tab (`gpu-01 connecting…`, `gpu-01 offline, retrying`, `gpu-01 sign-in failed`). Items are not tabs: no selection, dragging, cycling, or `tabOrder`. "Retrying" appears only when a retry is really scheduled.
+  - A connection attempt shows nothing new for its first 0.8 s, so fast connections and quick retries do not flicker.
+  - Pane area without a tab: names the host, the next step, and a short failure reason. `New Terminal` is offered only if an online host could accept it.
+  - Tabs belonging to that root: remain in place in their Project tab bar (preserving order and scroll context) with muted title (`opacity: 0.55`), the state symbol, and the state after the host alias (`gpu-01 · offline`).
+  - Viewing an offline tab shows a slim, non-modal `28px` status strip above the pane: `gpu-01 is offline · Retrying automatically · Read-only` with a quiet `Retry Now` button (same as `⌘R`; hidden while connecting).
   - Terminal input is blocked locally; no keystrokes are queued for blind replay (see [contracts.md](contracts.md#4-offline-write-restrictions)).
 - **Reconciliation:** Tabs are never deleted on disconnect. They are removed only after reconnect fetches an authoritative backend snapshot confirming the tab no longer exists.
 

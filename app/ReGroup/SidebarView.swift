@@ -128,7 +128,8 @@ final class SidebarView: NSView {
         selectedProjectID: ProjectID?,
         filteredWorkRootID: WorkRootID?,
         tabsByProject: [ProjectID: [TabRecord]],
-        connectivityByEndpoint: [EndpointID: ConnectivityState]
+        connectivityByEndpoint: [EndpointID: ConnectivityState],
+        statusByEndpoint: [EndpointID: EndpointStatus]
     ) {
         stackView.arrangedSubviews.forEach { view in
             stackView.removeArrangedSubview(view)
@@ -165,14 +166,15 @@ final class SidebarView: NSView {
                 let roots = config.workRoots.filter { $0.projectID == project.id }
                 let tabs = tabsByProject[project.id] ?? []
                 let rollup = ActivitySnapshot.rollup(tabs.map(\.activity))
-                let anyOnline = roots.contains { (connectivityByEndpoint[$0.endpointID] ?? .offline) == .online }
+                let states = roots.map { connectivityByEndpoint[$0.endpointID] ?? .offline }
+                let worst = [ConnectivityState.authFailed, .offline, .reconnecting].first(where: states.contains)
                 let isSelected = project.id == selectedProjectID && filteredWorkRootID == nil
 
                 // Collapsed project shows highest-priority dot OR open tab count (never crowded)
                 let projectMode: StatusIndicatorView.Mode
                 let showCount: Int?
-                if !roots.isEmpty && !anyOnline {
-                    projectMode = .hollowRing(Theme.stateOffline, dashed: true)
+                if let worst, !states.contains(.online) {
+                    projectMode = StatusIndicatorView.forRollup(activity: .unknown, isUnseen: false, connectivity: worst)
                     showCount = project.isCollapsed && !tabs.isEmpty ? tabs.count : nil
                 } else {
                     projectMode = StatusIndicatorView.forRollup(
@@ -209,7 +211,7 @@ final class SidebarView: NSView {
                     if let branch = root.branchHint, !branch.isEmpty {
                         tipParts.append("branch: \(branch)")
                     }
-                    tipParts.append(conn.displayLabel)
+                    tipParts.append(statusByEndpoint[root.endpointID]?.detail ?? conn.displayLabel)
                     if conn == .online {
                         tipParts.append("\(rootTabs.count) tab\(rootTabs.count == 1 ? "" : "s")")
                     }

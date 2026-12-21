@@ -11,6 +11,7 @@ final class PaneContainerView: NSView {
         var onTakeOverPane: (String) -> Void
         var onBridgeExited: (String, UInt32, String?) -> Void
         var onRetryConnections: () -> Void
+        var onShowConfigInFinder: () -> Void
         var onNewTabAction: () -> Void
         var onClearFilterAction: () -> Void
     }
@@ -94,6 +95,7 @@ final class PaneContainerView: NSView {
             case .newTerminal, .newTerminalHere: selector = #selector(newTerminalTapped)
             case .showAllTabs: selector = #selector(showAllTabsTapped)
             case .retryNow: selector = #selector(retryNowTapped)
+            case .showInFinder: selector = #selector(showInFinderTapped)
             }
             btnRow.addArrangedSubview(makeQuietButton(action.rawValue, action: selector))
         }
@@ -587,6 +589,7 @@ final class PaneContainerView: NSView {
     @objc private func newTerminalTapped() { callbacks.onNewTabAction() }
     @objc private func showAllTabsTapped() { callbacks.onClearFilterAction() }
     @objc private func retryNowTapped() { callbacks.onRetryConnections() }
+    @objc private func showInFinderTapped() { callbacks.onShowConfigInFinder() }
 
     private func shellQuote(_ s: String) -> String {
         "'\(s.replacingOccurrences(of: "'", with: "'\\''"))'"

@@ -43,9 +43,13 @@ extension ReGroupAppDelegate {
         failureReasonByEndpoint[id] = reason
     }
 
-    /// ⌘R and "Retry Now": reconnects every endpoint and skips any pending backoff wait.
+    /// ⌘R and "Retry Now": reconnects every endpoint and skips any pending backoff wait. If
+    /// workspace.json could not be loaded, tries that again first.
     func retryConnections() {
+        let reloading = configProblem != nil
+        if reloading { loadConfig() }
         setupClients()
         refreshAllEndpoints()
+        if reloading { renderUI() }
     }
 }

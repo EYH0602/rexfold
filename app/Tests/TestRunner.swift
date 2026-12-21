@@ -28,6 +28,7 @@ enum TestRunner {
             ("TabBarView", tabBarViewTests()),
             ("ConnectionStatus", connectionStatusTests()),
             ("EndpointStatusStrip", endpointStatusStripTests()),
+            ("ConfigStore", configStoreTests()),
         ]
         var total = 0
         var failedTests = 0

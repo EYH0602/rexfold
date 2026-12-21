@@ -22,7 +22,8 @@ extension ReGroupAppDelegate {
         guard let projectID = selectedProjectID,
               let project = workspaceConfig.projects.first(where: { $0.id == projectID }) else {
             tabBarView.reload(tabs: [], activeTabKey: nil, filterAlias: nil, connectivityByEndpoint: connectivity)
-            paneContainer.showMessage(PaneMessage(title: "No project selected"))
+            paneContainer.showMessage(configProblem?.paneMessage(fileURL: configStore.fileURL)
+                ?? PaneMessage(title: "No project selected"))
             return
         }
 
@@ -91,7 +92,7 @@ extension ReGroupAppDelegate {
         do {
             try configStore.save(workspaceConfig)
         } catch {
-            NSLog("[ReGroup] Atomic config save failed: %@", error.localizedDescription)
+            NSLog("[ReGroup] Config not saved: %@", error.localizedDescription)
         }
     }
 }

@@ -101,6 +101,7 @@ struct PaneMessage: Equatable, Sendable {
         case newTerminalHere = "New Terminal here"
         case showAllTabs = "Show all project tabs"
         case retryNow = "Retry Now"
+        case showInFinder = "Show in Finder"
     }
 
     /// Empty while a connection has only just started, to avoid flashing text.
@@ -179,6 +180,11 @@ struct ConnectionPresenter {
         let statuses = scope.compactMap { all[$0] }
         guard let first = statuses.first else {
             if scope.contains(where: { connectivityByEndpoint[$0] == .reconnecting }) { return PaneMessage(title: "") }
+            if let unknown = scope.first(where: { id in !config.endpoints.contains { $0.id == id } }) {
+                return PaneMessage(title: "Unknown host in \(filterRoot?.alias ?? project.name)",
+                                   detail: "workspace.json has no endpoint with id “\(unknown.rawValue)”.",
+                                   actions: actions)
+            }
             return PaneMessage(title: "No open tabs in \(filterRoot?.alias ?? project.name)", actions: actions)
         }
         if statuses.contains(where: \.canRetryNow) { actions.insert(.retryNow, at: 0) }

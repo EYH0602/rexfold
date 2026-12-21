@@ -181,6 +181,15 @@ func testReasonInTooltip() {
     expectEqual(again?.reasonText, "Last attempt: Connection refused", "not presented as the current state")
 }
 
+func testUnknownEndpointIsNamed() {
+    var cfg = remoteConfig()
+    cfg.workRoots[1].endpointID = EndpointID(rawValue: "ep_x")
+    let m = message(presenter(cfg, gpu: .online), filter: wrGPU)
+    expectEqual(m.title, "Unknown host in wr_gpu", "work root on an endpoint that is not configured")
+    expectEqual(m.detail, "workspace.json has no endpoint with id “ep_x”.", "names the ID")
+    expectEqual(m.actions, [.showAllTabs], "no new terminal there")
+}
+
 // MARK: - Registry
 
 func connectionStatusTests() -> [(String, () -> Void)] {
@@ -199,5 +208,6 @@ func connectionStatusTests() -> [(String, () -> Void)] {
         ("simulatedOfflineOffersNoRetry", testSimulatedOfflineOffersNoRetry),
         ("shortReason", testShortReason),
         ("reasonInTooltip", testReasonInTooltip),
+        ("unknownEndpointIsNamed", testUnknownEndpointIsNamed),
     ]
 }

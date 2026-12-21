@@ -24,19 +24,27 @@ extension ReGroupAppDelegate {
 
         let allProjectTabs = tabsByProject[projectID] ?? []
         let visibleTabs: [TabRecord]
-        let filterAlias: String?
-        if let rootID = filteredWorkRootID,
-           let root = workspaceConfig.workRoots.first(where: { $0.id == rootID }) {
-            visibleTabs = allProjectTabs.filter { $0.workRootID == rootID }
-            filterAlias = root.alias
+        let filterRoot = filteredWorkRootID.flatMap { rid in workspaceConfig.workRoots.first { $0.id == rid } }
+        let filterAlias = filterRoot?.alias
+        if let filterRoot {
+            visibleTabs = allProjectTabs.filter { $0.workRootID == filterRoot.id }
         } else {
             visibleTabs = allProjectTabs
-            filterAlias = nil
         }
 
         let activeKey: String?
         if let cur = activeTabKeyByProject[projectID], visibleTabs.contains(where: { $0.id == cur }) {
             activeKey = cur
+        } else if let pending = pendingRestoreTabKeyByProject[projectID],
+                  activeTabKeyByProject[projectID] == pending,
+                  filterRoot.map({ TabReconciler.tabKey(pending, isIn: $0) }) ?? true {
+            // Last launch's tab lives on an endpoint that is still connecting: wait for it.
+            let host = TabReconciler.endpointID(ofTabKey: pending)
+                .flatMap { id in workspaceConfig.endpoints.first { $0.id == id }?.alias } ?? "host"
+            tabBarView.reload(tabs: visibleTabs, activeTabKey: nil, filterAlias: filterAlias,
+                              connectivityByEndpoint: connectivityByEndpoint)
+            paneContainer.showEmptyState(title: "Connecting to \(host)…", primaryAction: nil, secondaryAction: nil)
+            return
         } else {
             activeKey = visibleTabs.first?.id
             if let activeKey { activeTabKeyByProject[projectID] = activeKey }

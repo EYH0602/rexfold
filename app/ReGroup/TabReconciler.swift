@@ -7,6 +7,8 @@ struct TabReconciler {
     struct Result {
         let tabsByProject: [ProjectID: [TabRecord]]
         let activeTabKeyByProject: [ProjectID: String]
+        /// Restores still waiting for their endpoint's first snapshot.
+        let pendingRestoreByProject: [ProjectID: String]
     }
 
     let config: WorkspaceConfig
@@ -20,15 +22,20 @@ struct TabReconciler {
     /// Args:
     ///   previousTabsByProject: Last reconciled tabs; reused (marked read-only) for endpoints without a snapshot.
     ///   activeTabKeyByProject: Current active tab per project; repaired if its tab disappeared.
+    ///   pendingRestoreByProject: Tabs remembered from the last launch. Each stays active while its
+    ///     endpoint is still connecting (no snapshot yet), and is dropped once the endpoint reports
+    ///     without that tab or stops connecting.
     /// Returns:
-    ///   New tabs per project and the repaired active-tab map.
+    ///   New tabs per project, the repaired active-tab map, and the restores still pending.
     func reconcile(
         previousTabsByProject: [ProjectID: [TabRecord]],
-        activeTabKeyByProject: [ProjectID: String]
+        activeTabKeyByProject: [ProjectID: String],
+        pendingRestoreByProject: [ProjectID: String] = [:]
     ) -> Result {
         let epByID = Dictionary(uniqueKeysWithValues: config.endpoints.map { ($0.id, $0) })
         var newTabsByProject: [ProjectID: [TabRecord]] = [:]
         var activeKeys = activeTabKeyByProject
+        var pending = pendingRestoreByProject
 
         for project in config.projects {
             let roots = config.workRoots.filter { $0.projectID == project.id }
@@ -66,6 +73,18 @@ struct TabReconciler {
             }.map(\.element)
             newTabsByProject[project.id] = discovered
 
+            if let want = pending[project.id] {
+                if discovered.contains(where: { $0.id == want }) {
+                    activeKeys[project.id] = want
+                    pending[project.id] = nil
+                } else if isAwaitingFirstSnapshot(Self.endpointID(ofTabKey: want)) {
+                    activeKeys[project.id] = want
+                    continue
+                } else {
+                    pending[project.id] = nil
+                }
+            }
+
             // Ensure active tab stays valid
             if let cur = activeKeys[project.id],
                !discovered.contains(where: { $0.id == cur }) {
@@ -75,7 +94,26 @@ struct TabReconciler {
             }
         }
 
-        return Result(tabsByProject: newTabsByProject, activeTabKeyByProject: activeKeys)
+        return Result(tabsByProject: newTabsByProject, activeTabKeyByProject: activeKeys,
+                      pendingRestoreByProject: pending)
+    }
+
+    /// True while a configured endpoint is connecting and has not produced a snapshot yet.
+    private func isAwaitingFirstSnapshot(_ id: EndpointID?) -> Bool {
+        guard let id, config.endpoints.contains(where: { $0.id == id }) else { return false }
+        return snapshotsByEndpoint[id] == nil && connectivityByEndpoint[id] == .reconnecting
+    }
+
+    /// Endpoint encoded in a tab key (`RemoteRef.tabKey`: "endpoint|session|tab").
+    static func endpointID(ofTabKey key: String) -> EndpointID? {
+        guard let first = key.split(separator: "|", omittingEmptySubsequences: false).first,
+              !first.isEmpty else { return nil }
+        return EndpointID(rawValue: String(first))
+    }
+
+    /// Whether a tab key belongs to `root` (same endpoint and Herdr workspace).
+    static func tabKey(_ key: String, isIn root: WorkRoot) -> Bool {
+        key.hasPrefix("\(root.endpointID.rawValue)|\(root.remoteSessionID)|")
     }
 
     private func tabs(

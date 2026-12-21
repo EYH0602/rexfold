@@ -304,6 +304,67 @@ func testLayoutFallbacksToHorizontalChain() {
                 expected, "unknown pane ID in layout")
 }
 
+// MARK: - Restore last active tab on launch
+
+let gpuKey = "ep_gpu|w1|g1"
+
+func runRestore(_ r: TabReconciler, pending: String, active: String? = nil) -> TabReconciler.Result {
+    r.reconcile(previousTabsByProject: [:], activeTabKeyByProject: [prjA: active ?? pending],
+                pendingRestoreByProject: [prjA: pending])
+}
+
+func testRestoreHeldWhileEndpointConnecting() {
+    let r = reconciler(online: [epMac: .online, epGPU: .reconnecting], snaps: [epMac: macSnap])
+    let res = runRestore(r, pending: gpuKey)
+    expectEqual(res.activeTabKeyByProject[prjA], gpuKey, "remote tab stays active while connecting")
+    expectEqual(res.pendingRestoreByProject[prjA], gpuKey, "restore still pending")
+    expectEqual(res.tabsByProject[prjA]?.map(\.title), ["dev", "tests"], "local tabs still listed")
+}
+
+func testRestoreAppliedWhenTabAppears() {
+    let r = reconciler(snaps: [epMac: macSnap, epGPU: gpuSnap])
+    let res = runRestore(r, pending: gpuKey, active: "ep_mac|w1|t1")
+    expectEqual(res.activeTabKeyByProject[prjA], gpuKey, "restored tab selected once discovered")
+    expect(res.pendingRestoreByProject[prjA] == nil, "restore cleared after applying")
+}
+
+func testRestoreDroppedWhenTabGone() {
+    let r = reconciler(snaps: [epMac: macSnap, epGPU: gpuSnap])
+    let res = runRestore(r, pending: "ep_gpu|w1|closed")
+    expectEqual(res.activeTabKeyByProject[prjA], res.tabsByProject[prjA]?.first?.id, "falls back to first tab")
+    expect(res.pendingRestoreByProject[prjA] == nil, "restore cleared when tab is gone")
+}
+
+func testRestoreDroppedWhenEndpointFails() {
+    for state in [ConnectivityState.offline, .authFailed] {
+        let r = reconciler(online: [epMac: .online, epGPU: state], snaps: [epMac: macSnap])
+        let res = runRestore(r, pending: gpuKey)
+        expectEqual(res.activeTabKeyByProject[prjA], "ep_mac|w1|t1", "fallback when gpu is \(state)")
+        expect(res.pendingRestoreByProject[prjA] == nil, "restore cleared when gpu is \(state)")
+    }
+    let unknown = runRestore(reconciler(snaps: [epMac: macSnap]), pending: "ep_nowhere|w1|t1")
+    expect(unknown.pendingRestoreByProject[prjA] == nil, "restore cleared for unknown endpoint")
+}
+
+func testTabKeyHelpers() {
+    expectEqual(TabReconciler.endpointID(ofTabKey: gpuKey), epGPU, "endpoint parsed")
+    expect(TabReconciler.endpointID(ofTabKey: "") == nil, "empty key")
+    let gpuRoot = root(wrGPU, prjA, epGPU, ws: "w1")
+    expect(TabReconciler.tabKey(gpuKey, isIn: gpuRoot), "key in its root")
+    expect(!TabReconciler.tabKey("ep_gpu|w10|g1", isIn: gpuRoot), "workspace prefix must match exactly")
+    expect(!TabReconciler.tabKey("ep_mac|w1|t1", isIn: gpuRoot), "other endpoint")
+}
+
+func testLastActiveTabKeyCodable() throws {
+    let legacy = #"{"id":"prj_a","groupID":"g","name":"A","isCollapsed":false,"tabOrder":[]}"#
+    let old = try JSONDecoder().decode(Project.self, from: Data(legacy.utf8))
+    expect(old.lastActiveTabKey == nil, "config without the field still loads")
+    var p = project(prjA)
+    p.lastActiveTabKey = gpuKey
+    let back = try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(p))
+    expectEqual(back.lastActiveTabKey, gpuKey, "round-trips")
+}
+
 // MARK: - Registry
 
 func tabReconcilerTests() -> [(String, () -> Void)] {
@@ -325,6 +386,12 @@ func tabReconcilerTests() -> [(String, () -> Void)] {
         ("staleSnapshotOnOfflineEndpointIsReadOnly", testStaleSnapshotOnOfflineEndpointIsReadOnly),
         ("activeTabRepair", testActiveTabRepair),
         ("activeTabClearedWhenProjectHasNoTabs", testActiveTabClearedWhenProjectHasNoTabs),
+        ("restoreHeldWhileEndpointConnecting", testRestoreHeldWhileEndpointConnecting),
+        ("restoreAppliedWhenTabAppears", testRestoreAppliedWhenTabAppears),
+        ("restoreDroppedWhenTabGone", testRestoreDroppedWhenTabGone),
+        ("restoreDroppedWhenEndpointFails", testRestoreDroppedWhenEndpointFails),
+        ("tabKeyHelpers", testTabKeyHelpers),
+        ("lastActiveTabKeyCodable", { do { try testLastActiveTabKeyCodable() } catch { expect(false, "\(error)") } }),
         ("activityAndSeenStateMapping", testActivityAndSeenStateMapping),
         ("layoutSinglePaneIsLeaf", testLayoutSinglePaneIsLeaf),
         ("layoutSideBySideSortsByX", testLayoutSideBySideSortsByX),

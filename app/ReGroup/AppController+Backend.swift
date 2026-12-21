@@ -175,8 +175,13 @@ extension ReGroupAppDelegate {
             snapshotsByEndpoint: snapshotsByEndpoint,
             seenCompletionSeqByPane: seenCompletionSeqByPane,
             bridgeStateByPane: bridgeStateByPane
-        ).reconcile(previousTabsByProject: tabsByProject, activeTabKeyByProject: activeTabKeyByProject)
+        ).reconcile(
+            previousTabsByProject: tabsByProject,
+            activeTabKeyByProject: activeTabKeyByProject,
+            pendingRestoreByProject: pendingRestoreTabKeyByProject
+        )
         tabsByProject = result.tabsByProject
         activeTabKeyByProject = result.activeTabKeyByProject
+        pendingRestoreTabKeyByProject = result.pendingRestoreByProject
     }
 }

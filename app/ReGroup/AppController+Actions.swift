@@ -50,7 +50,7 @@ extension ReGroupAppDelegate {
 
     func selectTab(_ tabKey: String) {
         guard let projectID = selectedProjectID else { return }
-        activeTabKeyByProject[projectID] = tabKey
+        rememberActiveTab(tabKey, in: projectID)
         // Mark seen completion seq locally (client-side seen state per Herdr Gate 0 lesson)
         if let tab = tabsByProject[projectID]?.first(where: { $0.id == tabKey }) {
             for p in tab.panes {
@@ -61,6 +61,17 @@ extension ReGroupAppDelegate {
         }
         reconcileAllProjects()
         renderUI()
+    }
+
+    /// Activates a tab the user chose and saves it as the project's tab to restore on launch.
+    func rememberActiveTab(_ tabKey: String, in projectID: ProjectID) {
+        activeTabKeyByProject[projectID] = tabKey
+        pendingRestoreTabKeyByProject[projectID] = nil
+        if let idx = workspaceConfig.projects.firstIndex(where: { $0.id == projectID }),
+           workspaceConfig.projects[idx].lastActiveTabKey != tabKey {
+            workspaceConfig.projects[idx].lastActiveTabKey = tabKey
+            persistConfig()
+        }
     }
 
     func handlePaneFocused(_ paneKey: String) {
@@ -186,7 +197,7 @@ extension ReGroupAppDelegate {
                         workRoot: root,
                         createdTabID: createdTabID
                     ) {
-                        self.activeTabKeyByProject[root.projectID] = key
+                        self.rememberActiveTab(key, in: root.projectID)
                     }
                     self.renderUI()
                 }

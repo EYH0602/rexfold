@@ -50,6 +50,8 @@ final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     var selectedProjectID: ProjectID?
     var filteredWorkRootID: WorkRootID?
     var activeTabKeyByProject: [ProjectID: String] = [:]
+    /// Tabs remembered from the last launch whose endpoint has not reported yet.
+    var pendingRestoreTabKeyByProject: [ProjectID: String] = [:]
     var activePaneKeyByTab: [String: String] = [:]
     var bridgeBinaryPath: String = ""
 
@@ -69,6 +71,11 @@ final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         self.configStore = ConfigStore(fileURL: configURL)
         self.workspaceConfig = configStore.load() ?? ConfigStore.defaultSampleConfig()
         self.selectedProjectID = workspaceConfig.selectedProjectID ?? workspaceConfig.projects.first?.id
+        for p in workspaceConfig.projects {
+            guard let key = p.lastActiveTabKey else { continue }
+            activeTabKeyByProject[p.id] = key
+            pendingRestoreTabKeyByProject[p.id] = key
+        }
         self.bridgeBinaryPath = args.bridgePath ?? Self.resolveDefaultBridgePath()
 
         guard let host = GhosttyHost.create() else {

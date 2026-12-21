@@ -166,6 +166,8 @@ struct Project: Identifiable, Codable, Sendable {
     var isCollapsed: Bool
     var tabOrder: [RemoteRef]
     var lastSelectedWorkRootID: WorkRootID?
+    /// Tab key the user last selected in this project; restored on launch.
+    var lastActiveTabKey: String? = nil
 }
 
 struct WorkRoot: Identifiable, Codable, Sendable {

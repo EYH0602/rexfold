@@ -60,6 +60,9 @@ final class TabBarView: NSView {
         scrollView.hasVerticalScroller = false
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
+        // The bar sits under the transparent titlebar. Automatic insets would cover the tabs,
+        // and the scroll view would take every click meant for them.
+        scrollView.automaticallyAdjustsContentInsets = false
         scrollView.translatesAutoresizingMaskIntoConstraints = false
 
         addButton.isBordered = false
@@ -167,8 +170,10 @@ final class TabBarView: NSView {
     }
 }
 
+/// An `NSControl` because, under the titlebar, AppKit keeps plain views in the window-drag area
+/// even when `mouseDownCanMoveWindow` is false.
 @MainActor
-private final class TabPillView: NSView {
+private final class TabPillView: NSControl {
     private let isActive: Bool
     private let isOffline: Bool
     private let onSelect: () -> Void

@@ -24,6 +24,7 @@ enum TestRunner {
         let suites: [(String, [(String, () -> Void)])] = [
             ("TabReconciler", tabReconcilerTests()),
             ("SSHForward", sshForwardTests()),
+            ("TabBarView", tabBarViewTests()),
         ]
         var total = 0
         var failedTests = 0

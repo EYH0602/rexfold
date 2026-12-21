@@ -29,7 +29,7 @@ Gate 0 and Gate 1 are complete; Phase 2 vertical slice (`Swift/AppKit + GhosttyK
 ```bash
 ./app/build.sh              # fetches pinned GhosttyKit (app/GhosttyKit.lock, SHA-256 verified) into app/.build/vendor, then builds ReGroup.app
 ./app/bridge/build.sh       # builds regroup-herdr-bridge
-./app/test.sh               # TabReconciler unit tests (Foundation only)
+./app/test.sh               # Unit tests (no GhosttyKit, no visible window)
 ./app/scripts/run-sandbox.sh  # launches ReGroup against a disposable /tmp Herdr sandbox
 python3 -I app/scripts/run-remote-sandbox.py --host HOST --remote-herdr /abs/path/herdr  # same, on a real SSH host
 ```

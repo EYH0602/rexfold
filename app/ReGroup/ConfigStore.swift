@@ -3,7 +3,7 @@ import Foundation
 // Loads, checks and saves workspace.json. A file that cannot be used is reported, never replaced.
 
 enum ConfigLoadResult {
-    /// No file yet (first launch).
+    /// No file yet at the default location (first launch).
     case missing
     case loaded(WorkspaceConfig)
     case failed(ConfigProblem)
@@ -13,16 +13,22 @@ enum ConfigLoadResult {
 struct ConfigProblem: LocalizedError, Equatable, Sendable {
     let issues: [String]
 
+    /// A file the user named with `--config` is not there.
+    static let missingFile = ConfigProblem(issues: ["The file does not exist. Check the path given with --config."])
+
     var errorDescription: String? { issues.joined(separator: "; ") }
 
     func paneMessage(fileURL: URL) -> PaneMessage {
         let limit = 5
         var lines = Array(issues.prefix(limit))
         if issues.count > limit { lines.append("…and \(issues.count - limit) more") }
-        lines += ["", "ReGroup left the file unchanged and is not connected to any host.", "Fix the file, then press ⌘R."]
+        let isMissing = self == .missingFile
+        lines += ["", isMissing ? "ReGroup did not create it and is not connected to any host."
+                      : "ReGroup left the file unchanged and is not connected to any host.",
+                  isMissing ? "Create the file, then press ⌘R." : "Fix the file, then press ⌘R."]
         return PaneMessage(title: "\(fileURL.lastPathComponent) could not be loaded",
                            detail: lines.joined(separator: "\n"),
-                           reason: fileURL.path, actions: [.retryNow, .showInFinder])
+                           reason: fileURL.path, actions: isMissing ? [.retryNow] : [.retryNow, .showInFinder])
     }
 }
 
@@ -49,16 +55,20 @@ final class ConfigStore {
     }
 
     let fileURL: URL
+    /// Set for a path the user chose: a missing file is then a mistake, not a first launch.
+    private let mustExist: Bool
     private var access = Access.locked
 
-    init(fileURL: URL) {
+    init(fileURL: URL, mustExist: Bool = false) {
         self.fileURL = fileURL
+        self.mustExist = mustExist
     }
 
     func load() -> ConfigLoadResult {
         access = .locked
         do {
             guard let data = try readFile() else {
+                if mustExist { return .failed(.missingFile) }
                 access = .writable(lastContents: nil)
                 return .missing
             }

@@ -29,6 +29,7 @@ enum TestRunner {
             ("ConnectionStatus", connectionStatusTests()),
             ("EndpointStatusStrip", endpointStatusStripTests()),
             ("ConfigStore", configStoreTests()),
+            ("LaunchArgs", launchArgsTests()),
             ("UnknownFields", unknownFieldTests()),
         ]
         var total = 0

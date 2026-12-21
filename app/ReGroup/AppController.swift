@@ -15,6 +15,14 @@ import GhosttyKit
 @MainActor
 enum ReGroupMain {
     static func main() {
+        let args: LaunchArgs
+        do throws(LaunchArgs.UsageError) {
+            args = try LaunchArgs.parse(CommandLine.arguments)
+        } catch {
+            FileHandle.standardError.write(Data("error: \(error.localizedDescription)\n".utf8))
+            exit(EX_USAGE)
+        }
+
         let initCode = ghostty_init(UInt(CommandLine.argc), CommandLine.unsafeArgv)
         guard initCode == GHOSTTY_SUCCESS else {
             NSLog("[ReGroup] ghostty_init failed with code %d", initCode)
@@ -23,7 +31,7 @@ enum ReGroupMain {
 
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
-        let delegate = ReGroupAppDelegate()
+        let delegate = ReGroupAppDelegate(args: args)
         app.delegate = delegate
         app.run()
     }
@@ -31,6 +39,7 @@ enum ReGroupMain {
 
 @MainActor
 final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private let args: LaunchArgs
     var ghosttyHost: GhosttyHost?
     var window: NSWindow?
     var sidebarView: SidebarView?
@@ -66,6 +75,10 @@ final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     var statusToastTimer: Timer?
     var sigtermSource: DispatchSourceSignal?
 
+    init(args: LaunchArgs) {
+        self.args = args
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Treat SIGTERM like ⌘Q so applicationWillTerminate stops ssh forwards and bridges.
         signal(SIGTERM, SIG_IGN)
@@ -74,9 +87,7 @@ final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         term.resume()
         sigtermSource = term
 
-        let args = parseLaunchArgs()
-        let configURL = args.configPath.map { URL(fileURLWithPath: $0) } ?? ConfigStore.defaultConfigURL()
-        self.configStore = ConfigStore(fileURL: configURL)
+        self.configStore = args.makeConfigStore()
         loadConfig()
         self.bridgeBinaryPath = args.bridgePath ?? Self.resolveDefaultBridgePath()
 
@@ -114,29 +125,6 @@ final class ReGroupAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             activeTabKeyByProject[p.id] = key
             pendingRestoreTabKeyByProject[p.id] = key
         }
-    }
-
-    private struct LaunchArgs {
-        var configPath: String?
-        var bridgePath: String?
-    }
-
-    private func parseLaunchArgs() -> LaunchArgs {
-        var result = LaunchArgs()
-        let argv = CommandLine.arguments
-        var i = 1
-        while i < argv.count {
-            switch argv[i] {
-            case "--config":
-                if i + 1 < argv.count { result.configPath = argv[i + 1]; i += 1 }
-            case "--bridge":
-                if i + 1 < argv.count { result.bridgePath = argv[i + 1]; i += 1 }
-            default:
-                break
-            }
-            i += 1
-        }
-        return result
     }
 
     private static func resolveDefaultBridgePath() -> String {

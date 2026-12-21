@@ -13,6 +13,7 @@ xcrun swiftc \
     "${SCRIPT_DIR}/ReGroup/Models.swift" \
     "${SCRIPT_DIR}/ReGroup/ConfigStore.swift" \
     "${SCRIPT_DIR}/ReGroup/JSONText.swift" \
+    "${SCRIPT_DIR}/ReGroup/LaunchArgs.swift" \
     "${SCRIPT_DIR}/ReGroup/SessionBackend.swift" \
     "${SCRIPT_DIR}/ReGroup/TabReconciler.swift" \
     "${SCRIPT_DIR}/ReGroup/SSHForwarder.swift" \
